@@ -37,7 +37,7 @@ button:disabled{opacity:.45;cursor:default}
 .btn-wide{width:100%}
 .btn-danger{background:transparent;color:var(--bad);width:100%}
 .row{display:flex;gap:10px}.row>*{flex:1}
-.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.08);background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c)}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
 
 /* Today */
@@ -82,7 +82,7 @@ details.sci p{color:var(--muted);font-size:14px;margin:8px 0 0}
 .howto li{margin:4px 0}
 .big-num{font-size:48px;font-weight:800;letter-spacing:-.03em;text-align:center}
 .lvl-change{display:flex;align-items:center;justify-content:center;gap:12px;font-size:20px;font-weight:700;margin:6px 0}
-.pb{display:inline-block;background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn);font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px}
+.pb{display:inline-block;background:rgba(251,191,36,.2);color:var(--warn);font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px}
 .kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
 .kv:last-child{border-bottom:none}
 .kv span:first-child{color:var(--muted)}
@@ -96,9 +96,13 @@ details.sci p{color:var(--muted);font-size:14px;margin:8px 0 0}
 .nb-cell.center.on{background:var(--accent)}
 .nb-btns{display:flex;gap:10px;margin-top:18px}
 .nb-btns button{flex:1;padding:22px 10px;font-size:17px;font-weight:700;border-width:2px;transition:background .1s,border-color .1s}
-.nb-btns button.ok{background:color-mix(in srgb,var(--good) 25%,var(--card2));border-color:var(--good)}
-.nb-btns button.bad{background:color-mix(in srgb,var(--bad) 25%,var(--card2));border-color:var(--bad)}
-.nb-btns button.miss{border-color:var(--warn)}
+.nb-btns button.ok{background:#1f5a3a;border-color:var(--good)}
+.nb-btns button.bad{background:#5c2626;border-color:var(--bad)}
+.nb-btns button.miss{background:#5a4512;border-color:var(--warn)}
+.nb-cell.ghost{box-shadow:inset 0 0 0 3px rgba(45,212,191,.55)}
+.nb-grid.flash-ok{outline:3px solid var(--good);outline-offset:4px;border-radius:14px}
+.nb-grid.flash-bad{outline:3px solid var(--bad);outline-offset:4px;border-radius:14px}
+.fb-ok{color:var(--good)}.fb-bad{color:var(--bad)}.fb-miss{color:var(--warn)}
 .nb-btns kbd{display:block;font-size:11px;color:var(--muted);font-weight:500;font-family:inherit}
 .nb-head{text-align:center;margin-bottom:12px}
 .nb-head b{font-size:22px}
@@ -133,6 +137,16 @@ const pad = n => String(n).padStart(2, '0');
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dayKey(new Date(y, m - 1, d + n)); };
 const fmtTime = s => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+// Instant tap handler for game controls. Works with pointer, touch or mouse, and fires once per tap.
+function onTap(el, fn) {
+  let lastTouch = 0;
+  const go = e => { if (e.cancelable) e.preventDefault(); fn(e); };
+  if (window.PointerEvent) el.addEventListener('pointerdown', go);
+  else {
+    el.addEventListener('touchstart', e => { lastTouch = Date.now(); go(e); }, {passive: false});
+    el.addEventListener('mousedown', e => { if (Date.now() - lastTouch > 600) go(e); });
+  }
+}
 
 // ---------- data ----------
 const AREAS = [
@@ -337,8 +351,10 @@ function openIntro(id, mode) {
       <div class="sub" style="text-align:center;margin-top:6px">Adjusts automatically as you play</div>
     </div>
     <div class="card"><details class="sci"><summary>🔬 Why this game?</summary>${impl.science.map(p => `<p>${p}</p>`).join('')}</details></div>
+    ${impl.practice ? `<button class="${S.history.some(h => h.g === id) ? 'btn-wide' : 'btn-primary'}" id="prac" style="margin-bottom:10px">🎓 Guided practice${S.history.some(h => h.g === id) ? '' : ' (start here)'}</button>` : ''}
     <button class="btn-primary" id="start">Start · ${fmtTime(secs)}</button>
     ${mode === 'free' ? '<button class="btn-wide" id="quick" style="margin-top:10px">Quick round</button>' : ''}`;
+  const pr = $('#prac'); if (pr) pr.onclick = () => play(id, mode, secs, true, true);
   const showLvl = () => { $('#lv').textContent = lvl; $('#ld').textContent = impl.levelLabel(lvl); };
   showLvl();
   $('#lm').onclick = () => { lvl = clamp(lvl - 1, 1, impl.maxLevel); showLvl(); };
@@ -348,7 +364,7 @@ function openIntro(id, mode) {
   const q = $('#quick'); if (q) q.onclick = () => { S.levels[id] = lvl; save(); play(id, mode, secs, true); };
 }
 
-function play(id, mode, secs, quick) {
+function play(id, mode, secs, quick, practice = false) {
   const g = game(id), impl = IMPL[id];
   const l0 = levelOf(id);
   let elapsed = 0, last = performance.now(), paused = false, ended = false, tick;
@@ -357,7 +373,7 @@ function play(id, mode, secs, quick) {
     <div class="timebar"><i id="tb"></i></div>
     <div id="stage"></div>`;
   const ctx = {
-    stage: $('#stage'), quick, level: l0, maxLevel: impl.maxLevel,
+    stage: $('#stage'), quick, practice, level: l0, maxLevel: impl.maxLevel,
     setLevel(n) { ctx.level = clamp(n, 1, impl.maxLevel); S.levels[id] = ctx.level; save(); $('#glv').textContent = ctx.level; },
     timeUp: () => elapsed >= secs,
     onPause: null, onResume: null,
@@ -367,7 +383,8 @@ function play(id, mode, secs, quick) {
     const now = performance.now();
     if (!paused) elapsed += (now - last) / 1000;
     last = now;
-    const tb = $('#tb'); if (tb) tb.style.width = quick ? '0' : `${Math.min(100, elapsed / secs * 100)}%`;
+    const tb = $('#tb'), w = quick ? '0' : `${Math.min(100, Math.floor(elapsed / secs * 200) / 2)}%`;
+    if (tb && tb.style.width !== w) tb.style.width = w;
     tick = requestAnimationFrame(loop);
   }
   tick = requestAnimationFrame(loop);
@@ -389,6 +406,7 @@ function play(id, mode, secs, quick) {
     cancelAnimationFrame(tick);
     document.removeEventListener('visibilitychange', onVis);
     ctx.onPause && ctx.onPause();
+    if (practice) { openIntro(id, mode); return; }
     if (!res) { render(); return; }
     const used = Math.round(Math.min(elapsed, secs + 120));
     S.history.push({t: Date.now(), d: dayKey(), g: id, secs: used, l0, l1: ctx.level, score: res.score, mode});
@@ -449,12 +467,14 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
   IMPL.nback = {
     maxLevel: 20,
     levelLabel: l => { const c = cfg(l); return `${c.dual ? 'Dual ' : ''}${c.n}-back · ${(c.isi / 1000).toFixed(1)}s per square`; },
+    practice: true,
     howTo: [
-      'A square lights up on the grid, one after another.',
-      'Tap <b>Position</b> when the square is in the same place as <b>N steps back</b>. (2-back = the one before the previous.)',
-      'At higher levels a letter appears too. Tap <b>Letter</b> when the letter matches N steps back. Both can match at once.',
-      'Rounds last ~1 minute. Under 3 mistakes → level up. Over 5 → level down.',
-      'On a keyboard: <b>A</b> = Position, <b>L</b> = Letter.',
+      'Squares light up one at a time on a 3×3 grid.',
+      '<b>1-back:</b> tap when a square lands in the <b>same spot as the one just before</b>. Most squares are <i>not</i> matches. Then do nothing.',
+      '<b>2-back</b> (Level 3+): compare with the square <b>two steps back</b>, and so on.',
+      'Tap the <b>grid</b> or the <b>Position match</b> button. You\'ll see ✓ or ✗ right away.',
+      'From Level 9 a letter appears too. Tap <b>Letter match</b> when the letter matches N steps back.',
+      'Rounds last ~1 minute. Under 3 mistakes → level up. Over 5 → level down. Levels 1–2 outline the previous square as a hint.',
     ],
     science: [
       'Trains <b>working memory</b>: holding information in mind and updating it moment to moment, the mental "scratchpad" used for reasoning, mental math and following conversations.',
@@ -468,27 +488,82 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
       const later = (fn, ms) => timers.push(setTimeout(fn, ms));
       const clearAll = () => { timers.forEach(clearTimeout); timers = []; };
 
-      function layout() {
-        const c = cfg(ctx.level);
+      function layout(c = cfg(ctx.level)) {
         st.innerHTML = `
-          <div class="nb-head"><b>${c.dual ? 'Dual ' : ''}${c.n}-back</b><small id="nbsub">Round ${blocks.length + 1}</small></div>
+          <div class="nb-head"><b>${ctx.practice ? 'Practice · ' : ''}${c.dual ? 'Dual ' : ''}${c.n}-back</b><small id="nbsub">${ctx.practice ? 'Take your time' : 'Round ' + (blocks.length + 1)}</small></div>
           <div class="nb-grid">${range(0, 9).map(i => `<div class="nb-cell${i === 4 ? ' center' : ''}" data-i="${i}"></div>`).join('')}</div>
           <div class="msg" id="nbmsg"></div>
           <div class="nb-btns">
-            <button data-ch="p">Position<kbd>A</kbd></button>
-            ${c.dual ? '<button data-ch="l">Letter<kbd>L</kbd></button>' : ''}
+            <button data-ch="p">Position match<kbd>or tap the grid</kbd></button>
+            ${c.dual ? '<button data-ch="l">Letter match<kbd>L key</kbd></button>' : ''}
           </div>`;
-        $$('.nb-btns button', st).forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); press(b.dataset.ch); }));
+        $$('.nb-btns button', st).forEach(b => onTap(b, () => press(b.dataset.ch)));
+        onTap($('.nb-grid', st), () => press('p'));
       }
       const btn = ch => $(`.nb-btns button[data-ch="${ch}"]`, st);
       const msg = t => { const m = $('#nbmsg', st); if (m) m.innerHTML = t; };
+      let fbTimer = null;
+      const feedback = (cls, t) => {
+        msg(`<span class="${cls}">${t}</span>`);
+        const g = $('.nb-grid', st);
+        if (g && cls !== 'fb-miss') { g.classList.remove('flash-ok', 'flash-bad'); g.classList.add(cls === 'fb-ok' ? 'flash-ok' : 'flash-bad'); }
+        clearTimeout(fbTimer);
+        fbTimer = setTimeout(() => { msg(''); if (g) g.classList.remove('flash-ok', 'flash-bad'); }, 900);
+      };
+      // Hint outline on the square from N steps back (easy levels and practice only)
+      const showHint = (s, i, n) => {
+        $$('.nb-cell', st).forEach(c => c.classList.remove('ghost'));
+        if (i >= n) $(`.nb-cell[data-i="${s[i - n]}"]`, st).classList.add('ghost');
+      };
 
       function countdown(then) {
         layout();
         let k = 3;
-        const step = () => { if (stopped) return; if (k === 0) { msg(''); then(); return; } msg(`Starting in ${k}…`); k--; later(step, 700); };
+        const c = cfg(ctx.level);
+        const step = () => {
+          if (stopped) return;
+          if (k === 0) { msg(''); then(); return; }
+          msg(`<span class="sub">Tap when it's the same as ${c.n === 1 ? 'the one before' : c.n + ' steps back'}</span><br>Starting in ${k}…`);
+          k--; later(step, 900);
+        };
         step();
       }
+
+      // ---- Guided practice: slow 1-back, waits for you on every match ----
+      function startPractice() {
+        const c = {n: 1, dual: false}, T = 12, s = genSeq(T, 1, 9, 4);
+        layout(c);
+        let i = -1, waiting = false;
+        const sub = t => { const e = $('#nbsub', st); if (e) e.textContent = t; };
+        const light = () => {
+          $$('.nb-cell', st).forEach(x => x.classList.remove('on'));
+          $(`.nb-cell[data-i="${s[i]}"]`, st).classList.add('on');
+          showHint(s, i, 1);
+        };
+        function next() {
+          if (stopped) return;
+          i++;
+          if (i >= T) {
+            $$('.nb-cell', st).forEach(x => x.classList.remove('on', 'ghost'));
+            msg('<span class="fb-ok">Nice, you\'ve got it! 🎉</span><br><span class="sub">Real rounds are faster, and the square only flashes briefly.</span>');
+            later(() => { stopped = true; ctx.finish(null); }, 3500);
+            return;
+          }
+          sub(`Square ${i + 1} of ${T}`);
+          light();
+          if (i === 0) { msg('Remember where this square is.'); later(next, 2600); return; }
+          if (s[i] === s[i - 1]) { waiting = true; msg('Same spot as the last one (outlined) → <b>tap now!</b>'); }
+          else { msg('<span class="sub">It moved. The outline shows the last spot. Don\'t tap.</span>'); later(next, 2400); }
+        }
+        practicePress = () => {
+          if (i < 0 || i >= T) return;
+          if (waiting) { waiting = false; feedback('fb-ok', '✓ Yes! That\'s a match.'); later(next, 1300); }
+          else feedback('fb-bad', '✗ Not this one. Only tap when it\'s the same spot.');
+        };
+        msg('Watch the squares. Tap when one lands in the <b>same spot as the one before</b>.');
+        later(next, 2800);
+      }
+      let practicePress = null;
 
       function startBlock() {
         const c = cfg(ctx.level), T = 20 + c.n;
@@ -510,10 +585,15 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
           if (i < run.c.n) continue;
           const t = isTarget(ch, i), p = run.pressed[ch], s = run.st[ch];
           if (t && p) s.hit++;
-          else if (t && !p) { s.miss++; const b = btn(ch); if (b) { b.classList.add('miss'); later(() => b.classList.remove('miss'), 400); } }
+          else if (t && !p) {
+            s.miss++;
+            const b = btn(ch); if (b) { b.classList.add('miss'); later(() => b.classList.remove('miss'), 700); }
+            feedback('fb-miss', `Missed one, that was a ${ch === 'p' ? 'position' : 'letter'} match`);
+          }
           else if (!t && p) s.fa++;
         }
       }
+      const targetsSoFar = () => range(run.c.n, run.i + 1).filter(i => isTarget('p', i)).length;
       function step() {
         if (stopped) return;
         if (run.i >= 0) evaluate(run.i);
@@ -521,7 +601,10 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
         if (run.i >= run.T) { endBlock(); return; }
         run.pressed = {p: false, l: false};
         $$('.nb-btns button', st).forEach(b => b.classList.remove('ok', 'bad'));
-        const sub = $('#nbsub', st); if (sub) sub.textContent = `Round ${blocks.length + 1} · ${run.i + 1}/${run.T}`;
+        const errs = run.st.p.miss + run.st.p.fa + run.st.l.miss + run.st.l.fa;
+        const sub = $('#nbsub', st);
+        if (sub) sub.textContent = `Round ${blocks.length + 1} · square ${run.i + 1}/${run.T} · ${errs} mistake${errs === 1 ? '' : 's'} (under 3 = level up)`;
+        if (ctx.level <= 2) showHint(run.pos, run.i, run.c.n);
         const cell = $(`.nb-cell[data-i="${run.pos[run.i]}"]`, st);
         cell.classList.add('on');
         if (run.let) cell.textContent = LETTERS[run.let[run.i]];
@@ -529,11 +612,14 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
         later(step, run.c.isi);
       }
       function press(ch) {
+        if (practicePress) { practicePress(); return; }
         if (!run || stopped || run.i < 0 || run.i >= run.T || run.pressed[ch]) return;
         if (ch === 'l' && !run.c.dual) return;
         run.pressed[ch] = true;
-        const b = btn(ch);
-        if (b) b.classList.add(isTarget(ch, run.i) ? 'ok' : 'bad');
+        const ok = isTarget(ch, run.i), b = btn(ch);
+        if (b) b.classList.add(ok ? 'ok' : 'bad');
+        const what = ch === 'p' ? 'position' : 'letter';
+        feedback(ok ? 'fb-ok' : 'fb-bad', ok ? `✓ ${run.c.dual ? what[0].toUpperCase() + what.slice(1) + ' match' : 'Match'}!` : `✗ Not a ${what} match`);
       }
       function endBlock() {
         const c = run.c, chs = c.dual ? ['p', 'l'] : ['p'];
@@ -569,13 +655,13 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
         ctx.finish({score: avg, maxLevel, details});
       }
       ctx.onPause = () => { clearAll(); run = null; };
-      ctx.onResume = () => { stopped = false; countdown(startBlock); };
+      ctx.onResume = () => { stopped = false; ctx.practice ? startPractice() : countdown(startBlock); };
       ctx.endEarly = finish;
       const key = e => { if (e.key === 'a' || e.key === 'A') press('p'); if (e.key === 'l' || e.key === 'L') press('l'); };
       document.addEventListener('keydown', key);
       const origFinish = ctx.finish;
       ctx.finish = r => { document.removeEventListener('keydown', key); origFinish(r); };
-      countdown(startBlock);
+      ctx.practice ? startPractice() : countdown(startBlock);
     },
   };
 })();
