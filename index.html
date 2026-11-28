@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Synapse">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Synapse</title>
+<style>
+:root{
+  --bg:#0f1115; --card:#1a1d24; --card2:#22262f; --line:#2c313b; --text:#eceef1; --muted:#9aa1ac;
+  --accent:#2dd4bf; --accent-ink:#04211d; --good:#4ade80; --bad:#f87171; --warn:#fbbf24;
+  --memory:#a78bfa; --speed:#fbbf24; --logic:#60a5fa; --attention:#f472b6;
+  --r:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+body{padding:env(safe-area-inset-top) 0 0;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+main{max-width:640px;margin:0 auto;padding:12px 16px calc(96px + env(safe-area-inset-bottom))}
+main.game{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+h1{font-size:28px;margin:8px 0 2px;letter-spacing:-.02em}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 0 8px;font-weight:600}
+.sub{color:var(--muted);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:10px 0}
+button{font:inherit;color:inherit;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45;cursor:default}
+.btn-primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:700;width:100%;padding:15px}
+.btn-ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn-wide{width:100%}
+.btn-danger{background:transparent;color:var(--bad);width:100%}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+
+/* Today */
+.hero{display:flex;align-items:center;gap:16px}
+.ring{position:relative;width:96px;height:96px;flex:none}
+.ring svg{transform:rotate(-90deg)}
+.ring .lbl{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;font-size:22px}
+.ring .lbl small{font-size:11px;color:var(--muted);font-weight:500}
+.stat-big{font-size:22px;font-weight:700}
+.game-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:6px 0;padding:12px 14px;background:var(--card)}
+.game-row .info{flex:1;min-width:0}
+.game-row .info b{display:block}
+.game-row .info small{color:var(--muted)}
+.game-row .st{font-size:13px;color:var(--muted);white-space:nowrap}
+.game-row .st.done{color:var(--good)}
+.game-row .st.next{color:var(--accent);font-weight:600}
+.cycle{display:flex;gap:6px;margin-top:10px}
+.cycle span{flex:1;height:6px;border-radius:3px;background:var(--line)}
+.cycle span.on{background:var(--c)}
+
+/* Tab bar */
+.tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;background:rgba(15,17,21,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:6px 0 calc(6px + env(safe-area-inset-bottom));z-index:10}
+.tabbar button{flex:1;max-width:160px;background:none;border:none;color:var(--muted);font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px}
+.tabbar button .ic{font-size:20px}
+.tabbar button.on{color:var(--accent)}
+.hidden{display:none!important}
+
+/* Game frame */
+.gbar{display:flex;align-items:center;gap:10px;margin:4px 0 10px}
+.gbar .title{flex:1;font-weight:700}
+.gbar .lvl{font-size:13px;color:var(--muted)}
+.timebar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-bottom:14px}
+.timebar i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s linear}
+.overlay{position:fixed;inset:0;background:rgba(10,12,15,.88);display:flex;align-items:center;justify-content:center;z-index:20;padding:24px}
+.overlay .card{width:100%;max-width:360px;text-align:center}
+.stepper{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.stepper button{width:44px;padding:8px 0;font-size:20px}
+details.sci summary{cursor:pointer;color:var(--accent);font-weight:600;list-style:none}
+details.sci summary::-webkit-details-marker{display:none}
+details.sci p{color:var(--muted);font-size:14px;margin:8px 0 0}
+.howto{color:var(--text);font-size:15px}
+.howto li{margin:4px 0}
+.big-num{font-size:48px;font-weight:800;letter-spacing:-.03em;text-align:center}
+.lvl-change{display:flex;align-items:center;justify-content:center;gap:12px;font-size:20px;font-weight:700;margin:6px 0}
+.pb{display:inline-block;background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn);font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px}
+.kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.kv:last-child{border-bottom:none}
+.kv span:first-child{color:var(--muted)}
+.msg{text-align:center;min-height:28px;font-weight:600;margin:10px 0}
+
+/* Grid N-back */
+.nb-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:min(86vw,340px);aspect-ratio:1;margin:0 auto}
+.nb-cell{background:var(--card);border:1px solid var(--line);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;color:var(--accent-ink);transition:background .08s}
+.nb-cell.on{background:var(--accent);border-color:var(--accent)}
+.nb-cell.center{background:var(--card2)}
+.nb-cell.center.on{background:var(--accent)}
+.nb-btns{display:flex;gap:10px;margin-top:18px}
+.nb-btns button{flex:1;padding:22px 10px;font-size:17px;font-weight:700;border-width:2px;transition:background .1s,border-color .1s}
+.nb-btns button.ok{background:color-mix(in srgb,var(--good) 25%,var(--card2));border-color:var(--good)}
+.nb-btns button.bad{background:color-mix(in srgb,var(--bad) 25%,var(--card2));border-color:var(--bad)}
+.nb-btns button.miss{border-color:var(--warn)}
+.nb-btns kbd{display:block;font-size:11px;color:var(--muted);font-weight:500;font-family:inherit}
+.nb-head{text-align:center;margin-bottom:12px}
+.nb-head b{font-size:22px}
+.nb-head small{display:block;color:var(--muted);font-size:13px}
+
+/* Progress */
+.prog-row{display:flex;align-items:center;gap:12px}
+.prog-row .info{flex:1}
+.prog-row svg{flex:none}
+.stats3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stats3 .card{margin:0;text-align:center;padding:12px 6px}
+.stats3 small{color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav class="tabbar" id="tabbar">
+  <button data-tab="today"><span class="ic">◎</span>Today</button>
+  <button data-tab="games"><span class="ic">▦</span>Games</button>
+  <button data-tab="progress"><span class="ic">↗</span>Progress</button>
+</nav>
+<script>
+'use strict';
+// ---------- helpers ----------
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const rand = n => Math.floor(Math.random() * n);
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const range = (a, b) => Array.from({length: b - a}, (_, i) => a + i);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const pad = n => String(n).padStart(2, '0');
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dayKey(new Date(y, m - 1, d + n)); };
+const fmtTime = s => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+
+// ---------- data ----------
+const AREAS = [
+  {id: 'memory', name: 'Memory', icon: '🧠'},
+  {id: 'speed', name: 'Processing speed', icon: '⚡'},
+  {id: 'logic', name: 'Logic & planning', icon: '🧩'},
+  {id: 'attention', name: 'Attention', icon: '🎯'},
+];
+const area = id => AREAS.find(a => a.id === id);
+const GAMES = [
+  {id: 'nback', name: 'Grid N-back', area: 'memory', blurb: 'Remember where the square was N turns ago'},
+  {id: 'palace', name: 'Memory Palace', area: 'memory', blurb: 'Place items in rooms, then walk back through'},
+  {id: 'history', name: 'History Facts', area: 'memory', blurb: 'Learn facts, get quizzed over the following days'},
+  {id: 'story', name: 'Story Recall', area: 'memory', blurb: 'Read a short story, answer questions later'},
+  {id: 'flash', name: 'Flash Field', area: 'speed', blurb: 'Catch the centre and the edge in a split second'},
+  {id: 'oddone', name: 'Odd One Out', area: 'speed', blurb: 'Find the different item in a crowd'},
+  {id: 'math', name: 'Quick Math', area: 'speed', blurb: 'Is the sum true or false? Fast.'},
+  {id: 'series', name: 'Number Series', area: 'logic', blurb: 'What comes next in the pattern?'},
+  {id: 'matrix', name: 'Pattern Matrix', area: 'logic', blurb: 'Complete the 3×3 grid'},
+  {id: 'detective', name: 'Story Detective', area: 'logic', blurb: 'Find the flaw, assumption or conclusion'},
+  {id: 'chains', name: 'Logic Chains', area: 'logic', blurb: 'Does the conclusion follow?'},
+  {id: 'errands', name: 'Errand Planner', area: 'logic', blurb: 'Plan the route that fits every rule'},
+  {id: 'sudoku', name: 'Sudoku', area: 'logic', blurb: 'From 4×4 up to 9×9'},
+  {id: 'checkers', name: 'Checkers', area: 'logic', blurb: 'Beat the computer'},
+  {id: 'riddles', name: 'Riddles', area: 'logic', blurb: 'Lateral thinking'},
+  {id: 'stroop', name: 'Color Clash', area: 'attention', blurb: 'Tap the ink colour, not the word'},
+  {id: 'watch', name: 'Steady Watch', area: 'attention', blurb: 'Catch the rare target in a long stream'},
+];
+const game = id => GAMES.find(g => g.id === id);
+const IMPL = {}; // game id -> implementation (only built games are here)
+const ready = id => !!IMPL[id];
+const DAILY_SECS = 15 * 60;
+
+// ---------- storage ----------
+const KEY = 'synapse.v1';
+function freshState() { return {v: 1, levels: {}, best: {}, history: [], cycle: 0, ptr: {}, days: {}}; }
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.v === 1) return Object.assign(freshState(), d); } catch (e) {}
+  return freshState();
+}
+let S = load();
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const levelOf = id => S.levels[id] || 1;
+
+// ---------- daily plan ----------
+function ensurePlan() {
+  const t = dayKey();
+  if (S.days[t]) return S.days[t];
+  const a = AREAS[S.cycle % AREAS.length].id;
+  const pool = GAMES.filter(g => g.area === a);
+  const ptr = S.ptr[a] || 0, count = Math.min(3, pool.length);
+  const games = range(0, count).map(k => pool[(ptr + k) % pool.length].id);
+  S.days[t] = {area: a, games, done: [], complete: false};
+  save();
+  return S.days[t];
+}
+const slotSecs = plan => Math.round(DAILY_SECS / plan.games.length);
+function markDone(id) {
+  const plan = ensurePlan();
+  if (!plan.games.includes(id) || plan.done.includes(id)) return;
+  plan.done.push(id);
+  const playable = plan.games.filter(ready);
+  if (!plan.complete && playable.length && playable.every(g => plan.done.includes(g))) {
+    plan.complete = true;
+    S.cycle++;
+    const pool = GAMES.filter(g => g.area === plan.area);
+    S.ptr[plan.area] = ((S.ptr[plan.area] || 0) + plan.games.length) % pool.length;
+  }
+  save();
+}
+const secsOn = key => S.history.filter(h => h.d === key).reduce((s, h) => s + h.secs, 0);
+const dayCounts = key => secsOn(key) >= DAILY_SECS || (S.days[key] && S.days[key].complete);
+function streak() {
+  let k = dayKey(), n = 0;
+  if (!dayCounts(k)) k = addDays(k, -1);
+  while (dayCounts(k)) { n++; k = addDays(k, -1); }
+  return n;
+}
+
+// ---------- navigation ----------
+let tab = 'today';
+const app = $('#app'), tabbar = $('#tabbar');
+tabbar.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.tab; render(); } });
+function render() {
+  app.className = '';
+  tabbar.classList.remove('hidden');
+  $$('button', tabbar).forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  ({today: renderToday, games: renderGames, progress: renderProgress})[tab]();
+  window.scrollTo(0, 0);
+}
+
+function ringSvg(frac) {
+  const r = 42, c = 2 * Math.PI * r;
+  return `<svg width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--line)" stroke-width="9"/>
+    <circle cx="48" cy="48" r="${r}" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round"
+    stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - clamp(frac, 0, 1))}"/></svg>`;
+}
+
+function renderToday() {
+  const plan = ensurePlan(), a = area(plan.area);
+  const mins = Math.floor(secsOn(dayKey()) / 60), st = streak();
+  const slot = Math.round(slotSecs(plan) / 60);
+  const nextId = plan.games.find(g => ready(g) && !plan.done.includes(g));
+  const ci = AREAS.indexOf(a);
+  const tomorrow = plan.complete ? AREAS[S.cycle % 4] : a;
+  app.innerHTML = `
+    <h1>Synapse</h1>
+    <div class="sub">${new Date().toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'})}</div>
+    <div class="card hero">
+      <div class="ring">${ringSvg(mins / 15)}<div class="lbl">${Math.min(mins, 99)}<small>of 15 min</small></div></div>
+      <div>
+        <div class="stat-big">${st ? '🔥 ' + st + ' day' + (st > 1 ? 's' : '') : 'Start a streak'}</div>
+        <div class="sub">${plan.complete ? 'Session done for today' : mins >= 15 ? 'Daily goal reached' : 'Daily goal: 15 minutes'}</div>
+      </div>
+    </div>
+    <h2>Today's area</h2>
+    <div class="card" style="--c:var(--${a.id})">
+      <span class="chip">${a.icon} ${a.name}</span>
+      <div class="cycle">${AREAS.map((x, i) => `<span class="${i === ci ? 'on' : ''}" style="--c:var(--${x.id})"></span>`).join('')}</div>
+      <div style="margin-top:10px">
+      ${plan.games.map(id => {
+        const g = game(id), done = plan.done.includes(id), isNext = id === nextId;
+        const st = !ready(id) ? 'Coming soon' : done ? '✓ Done' : isNext ? 'Up next' : `${slot} min`;
+        return `<button class="game-row" data-g="${id}" ${ready(id) ? '' : 'disabled'} style="--c:var(--${g.area})">
+          <span class="dot"></span><div class="info"><b>${g.name}</b><small>${ready(id) ? 'Level ' + levelOf(id) + ' · ' : ''}${g.blurb}</small></div>
+          <span class="st ${done ? 'done' : isNext ? 'next' : ''}">${st}</span></button>`;
+      }).join('')}
+      </div>
+    </div>
+    ${nextId ? `<button class="btn-primary" id="go">${plan.done.length ? 'Continue session' : 'Start session'}</button>`
+      : plan.complete ? `<div class="card" style="text-align:center">🎉 Done for today. Tomorrow: <b>${tomorrow.name}</b></div>`
+      : `<div class="card sub" style="text-align:center">None of today's games are built yet. Try <b>Games</b> for free play.</div>`}
+  `;
+  $$('.game-row', app).forEach(b => b.onclick = () => openIntro(b.dataset.g, 'session'));
+  const go = $('#go'); if (go) go.onclick = () => openIntro(nextId, 'session');
+}
+
+function renderGames() {
+  app.innerHTML = `<h1>Games</h1><div class="sub">Free play — any game, any time. Counts toward your 15 minutes.</div>
+    ${AREAS.map(a => `<h2>${a.icon} ${a.name}</h2>` + GAMES.filter(g => g.area === a.id).map(g => `
+      <button class="game-row" data-g="${g.id}" ${ready(g.id) ? '' : 'disabled'} style="--c:var(--${g.area})">
+        <span class="dot"></span><div class="info"><b>${g.name}</b><small>${g.blurb}</small></div>
+        <span class="st">${ready(g.id) ? 'Lvl ' + levelOf(g.id) : 'Soon'}</span></button>`).join('')).join('')}`;
+  $$('.game-row', app).forEach(b => b.onclick = () => openIntro(b.dataset.g, 'free'));
+}
+
+function sparkline(vals, max = 20) {
+  if (vals.length < 2) return '';
+  const w = 90, h = 30, step = w / (vals.length - 1);
+  const pts = vals.map((v, i) => `${(i * step).toFixed(1)},${(h - 2 - (v - 1) / (max - 1) * (h - 4)).toFixed(1)}`).join(' ');
+  return `<svg width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/></svg>`;
+}
+
+function renderProgress() {
+  const totalMin = Math.round(S.history.reduce((s, h) => s + h.secs, 0) / 60);
+  const sessions = Object.values(S.days).filter(d => d.complete).length;
+  const played = GAMES.filter(g => S.history.some(h => h.g === g.id));
+  app.innerHTML = `<h1>Progress</h1>
+    <div class="stats3" style="margin-top:12px">
+      <div class="card"><div class="stat-big">${streak()}</div><small>day streak</small></div>
+      <div class="card"><div class="stat-big">${totalMin}</div><small>minutes total</small></div>
+      <div class="card"><div class="stat-big">${sessions}</div><small>sessions done</small></div>
+    </div>
+    <h2>Games</h2>
+    ${played.length ? played.map(g => {
+      const hs = S.history.filter(h => h.g === g.id), b = S.best[g.id] || {};
+      return `<div class="card prog-row" style="--c:var(--${g.area})"><span class="dot"></span>
+        <div class="info"><b>${g.name}</b><div class="sub">Level ${levelOf(g.id)} · best level ${b.level || 1} · best score ${b.score ?? '–'} · ${hs.length} play${hs.length > 1 ? 's' : ''}</div></div>
+        ${sparkline(hs.slice(-20).map(h => h.l1), IMPL[g.id].maxLevel)}</div>`;
+    }).join('') : '<div class="card sub">Play a game and your levels and personal bests show up here.</div>'}
+    <div class="card sub">Coming as more games are built: level charts per game and a brain-profile radar across the 4 areas.</div>
+    <h2>Backup</h2>
+    <div class="row"><button id="exp">Export data</button><button id="imp">Import data</button></div>
+    <input type="file" id="impf" accept="application/json" class="hidden">
+    <button class="btn-danger" id="reset" style="margin-top:10px">Reset all data</button>`;
+  $('#exp').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], {type: 'application/json'}));
+    a.download = `synapse-backup-${dayKey()}.json`; a.click();
+  };
+  $('#imp').onclick = () => $('#impf').click();
+  $('#impf').onchange = async e => {
+    try { const d = JSON.parse(await e.target.files[0].text()); if (d.v !== 1) throw 0; S = Object.assign(freshState(), d); save(); render(); alert('Backup imported.'); }
+    catch (err) { alert("That file isn't a Synapse backup."); }
+  };
+  $('#reset').onclick = () => { if (confirm('Delete all levels, history and streaks? This cannot be undone.')) { S = freshState(); save(); render(); } };
+}
+
+// ---------- game flow: intro -> play -> results ----------
+function openIntro(id, mode) {
+  const g = game(id), impl = IMPL[id], plan = ensurePlan();
+  const secs = mode === 'session' ? slotSecs(plan) : 300;
+  let lvl = levelOf(id);
+  app.className = 'game'; tabbar.classList.add('hidden');
+  app.innerHTML = `
+    <div class="gbar"><button class="btn-ghost" id="back">‹ Back</button></div>
+    <span class="chip" style="--c:var(--${g.area})">${area(g.area).icon} ${area(g.area).name}</span>
+    <h1>${g.name}</h1>
+    <div class="card"><ul class="howto" style="padding-left:20px;margin:0">${impl.howTo.map(l => `<li>${l}</li>`).join('')}</ul></div>
+    <div class="card">
+      <div class="stepper"><button id="lm">−</button><div style="text-align:center"><b>Level <span id="lv"></span></b><div class="sub" id="ld"></div></div><button id="lp">+</button></div>
+      <div class="sub" style="text-align:center;margin-top:6px">Adjusts automatically as you play</div>
+    </div>
+    <div class="card"><details class="sci"><summary>🔬 Why this game?</summary>${impl.science.map(p => `<p>${p}</p>`).join('')}</details></div>
+    <button class="btn-primary" id="start">Start · ${fmtTime(secs)}</button>
+    ${mode === 'free' ? '<button class="btn-wide" id="quick" style="margin-top:10px">Quick round</button>' : ''}`;
+  const showLvl = () => { $('#lv').textContent = lvl; $('#ld').textContent = impl.levelLabel(lvl); };
+  showLvl();
+  $('#lm').onclick = () => { lvl = clamp(lvl - 1, 1, impl.maxLevel); showLvl(); };
+  $('#lp').onclick = () => { lvl = clamp(lvl + 1, 1, impl.maxLevel); showLvl(); };
+  $('#back').onclick = render;
+  $('#start').onclick = () => { S.levels[id] = lvl; save(); play(id, mode, secs, false); };
+  const q = $('#quick'); if (q) q.onclick = () => { S.levels[id] = lvl; save(); play(id, mode, secs, true); };
+}
+
+function play(id, mode, secs, quick) {
+  const g = game(id), impl = IMPL[id];
+  const l0 = levelOf(id);
+  let elapsed = 0, last = performance.now(), paused = false, ended = false, tick;
+  app.innerHTML = `
+    <div class="gbar"><button class="btn-ghost" id="pause">❚❚</button><div class="title">${g.name}</div><div class="lvl">Level <span id="glv">${l0}</span></div></div>
+    <div class="timebar"><i id="tb"></i></div>
+    <div id="stage"></div>`;
+  const ctx = {
+    stage: $('#stage'), quick, level: l0, maxLevel: impl.maxLevel,
+    setLevel(n) { ctx.level = clamp(n, 1, impl.maxLevel); S.levels[id] = ctx.level; save(); $('#glv').textContent = ctx.level; },
+    timeUp: () => elapsed >= secs,
+    onPause: null, onResume: null,
+    finish: res => end(res),
+  };
+  function loop() {
+    const now = performance.now();
+    if (!paused) elapsed += (now - last) / 1000;
+    last = now;
+    const tb = $('#tb'); if (tb) tb.style.width = quick ? '0' : `${Math.min(100, elapsed / secs * 100)}%`;
+    tick = requestAnimationFrame(loop);
+  }
+  tick = requestAnimationFrame(loop);
+  function pause() {
+    if (paused || ended) return;
+    paused = true; ctx.onPause && ctx.onPause();
+    const ov = document.createElement('div'); ov.className = 'overlay';
+    ov.innerHTML = `<div class="card"><h1 style="margin-top:0">Paused</h1><p class="sub">The current round restarts when you resume.</p>
+      <button class="btn-primary" id="res">Resume</button><button class="btn-wide" id="quit" style="margin-top:10px">End game</button></div>`;
+    document.body.appendChild(ov);
+    $('#res', ov).onclick = () => { ov.remove(); paused = false; last = performance.now(); ctx.onResume && ctx.onResume(); };
+    $('#quit', ov).onclick = () => { ov.remove(); ctx.endEarly ? ctx.endEarly() : end(null); };
+  }
+  $('#pause').onclick = pause;
+  const onVis = () => { if (document.hidden) pause(); };
+  document.addEventListener('visibilitychange', onVis);
+  function end(res) {
+    if (ended) return; ended = true;
+    cancelAnimationFrame(tick);
+    document.removeEventListener('visibilitychange', onVis);
+    ctx.onPause && ctx.onPause();
+    if (!res) { render(); return; }
+    const used = Math.round(Math.min(elapsed, secs + 120));
+    S.history.push({t: Date.now(), d: dayKey(), g: id, secs: used, l0, l1: ctx.level, score: res.score, mode});
+    const b = S.best[id] || {level: 0, score: 0};
+    const newLvl = res.maxLevel > b.level, newScore = res.score > b.score;
+    S.best[id] = {level: Math.max(b.level, res.maxLevel), score: Math.max(b.score, res.score)};
+    save();
+    if (mode === 'session' && !quick && elapsed >= secs * 0.8) markDone(id);
+    results(id, mode, res, l0, ctx.level, newLvl && b.level > 0, newScore && b.score > 0, used);
+  }
+  impl.start(ctx);
+}
+
+function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
+  const g = game(id), plan = ensurePlan();
+  const nextId = mode === 'session' ? plan.games.find(x => ready(x) && !plan.done.includes(x)) : null;
+  const arrow = l1 > l0 ? '<span style="color:var(--good)">▲</span>' : l1 < l0 ? '<span style="color:var(--bad)">▼</span>' : '<span class="sub">=</span>';
+  app.innerHTML = `
+    <h1>${g.name}</h1><div class="sub">${fmtTime(used)} played</div>
+    <div class="card" style="text-align:center">
+      <div class="sub">Score</div><div class="big-num">${res.score}</div>
+      <div class="lvl-change">Level ${l0} ${arrow} ${l1}</div>
+      ${pbLvl ? '<span class="pb">🏆 New best level</span> ' : ''}${pbScore ? '<span class="pb">🏆 New best score</span>' : ''}
+    </div>
+    <div class="card">${res.details.map(([k, v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join('')}</div>
+    ${nextId ? `<button class="btn-primary" id="next">Next: ${game(nextId).name}</button>` : ''}
+    ${mode === 'free' ? `<button class="btn-primary" id="again">Play again</button>` : ''}
+    <button class="btn-wide" id="home" style="margin-top:10px">${mode === 'session' && !nextId && plan.complete ? '🎉 Finish' : 'Home'}</button>`;
+  const n = $('#next'); if (n) n.onclick = () => openIntro(nextId, 'session');
+  const a = $('#again'); if (a) a.onclick = () => openIntro(id, 'free');
+  $('#home').onclick = () => { tab = mode === 'free' ? 'games' : 'today'; render(); };
+}
+
+// =====================================================================
+// GAME: Grid N-back
+// =====================================================================
+(() => {
+  // [n, dual, ms between items]
+  const LV = [
+    [1, 0, 3000], [1, 0, 2500], [2, 0, 3000], [2, 0, 2500], [2, 0, 2000],
+    [3, 0, 3000], [3, 0, 2500], [3, 0, 2000], [1, 1, 3000], [2, 1, 3000],
+    [2, 1, 2500], [4, 0, 2500], [3, 1, 3000], [3, 1, 2500], [4, 0, 2000],
+    [4, 1, 3000], [5, 0, 2500], [4, 1, 2500], [5, 1, 3000], [5, 1, 2500],
+  ];
+  const LETTERS = 'CHKLQRST'.split('');
+  const SHOW_MS = 600, TARGETS = 6;
+  const cfg = l => { const [n, dual, isi] = LV[l - 1]; return {n, dual: !!dual, isi}; };
+  // Random sequence of length T with exactly `m` matches to the item n steps back.
+  function genSeq(T, n, k, m) {
+    const tgt = new Set(shuffle(range(n, T)).slice(0, m)), s = [];
+    for (let i = 0; i < T; i++) {
+      if (i < n) s.push(rand(k));
+      else if (tgt.has(i)) s.push(s[i - n]);
+      else { let v; do v = rand(k); while (v === s[i - n]); s.push(v); }
+    }
+    return s;
+  }
+  IMPL.nback = {
+    maxLevel: 20,
+    levelLabel: l => { const c = cfg(l); return `${c.dual ? 'Dual ' : ''}${c.n}-back · ${(c.isi / 1000).toFixed(1)}s per square`; },
+    howTo: [
+      'A square lights up on the grid, one after another.',
+      'Tap <b>Position</b> when the square is in the same place as <b>N steps back</b>. (2-back = the one before the previous.)',
+      'At higher levels a letter appears too. Tap <b>Letter</b> when the letter matches N steps back. Both can match at once.',
+      'Rounds last ~1 minute. Under 3 mistakes → level up. Over 5 → level down.',
+      'On a keyboard: <b>A</b> = Position, <b>L</b> = Letter.',
+    ],
+    science: [
+      'Trains <b>working memory</b>: holding information in mind and updating it moment to moment, the mental "scratchpad" used for reasoning, mental math and following conversations.',
+      'Based on the n-back task (Kirchner 1958), used as training by Jaeggi et al. (2008). This game uses their level rule: under 3 errors per type goes up, over 5 goes down.',
+      'What the evidence says: training reliably improves n-back and similar working-memory tasks. Whether it boosts general reasoning ("fluid intelligence") is debated. Early meta-analyses found a small effect (Au et al. 2015), newer ones find little to none. Treat it as a strong workout for memory updating, not an IQ booster.',
+    ],
+    start(ctx) {
+      const blocks = [];
+      let timers = [], stopped = false, run = null, maxLevel = ctx.level;
+      const st = ctx.stage;
+      const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+      const clearAll = () => { timers.forEach(clearTimeout); timers = []; };
+
+      function layout() {
+        const c = cfg(ctx.level);
+        st.innerHTML = `
+          <div class="nb-head"><b>${c.dual ? 'Dual ' : ''}${c.n}-back</b><small id="nbsub">Round ${blocks.length + 1}</small></div>
+          <div class="nb-grid">${range(0, 9).map(i => `<div class="nb-cell${i === 4 ? ' center' : ''}" data-i="${i}"></div>`).join('')}</div>
+          <div class="msg" id="nbmsg"></div>
+          <div class="nb-btns">
+            <button data-ch="p">Position<kbd>A</kbd></button>
+            ${c.dual ? '<button data-ch="l">Letter<kbd>L</kbd></button>' : ''}
+          </div>`;
+        $$('.nb-btns button', st).forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); press(b.dataset.ch); }));
+      }
+      const btn = ch => $(`.nb-btns button[data-ch="${ch}"]`, st);
+      const msg = t => { const m = $('#nbmsg', st); if (m) m.innerHTML = t; };
+
+      function countdown(then) {
+        layout();
+        let k = 3;
+        const step = () => { if (stopped) return; if (k === 0) { msg(''); then(); return; } msg(`Starting in ${k}…`); k--; later(step, 700); };
+        step();
+      }
+
+      function startBlock() {
+        const c = cfg(ctx.level), T = 20 + c.n;
+        run = {
+          c, T, i: -1,
+          pos: genSeq(T, c.n, 9, TARGETS),
+          let: c.dual ? genSeq(T, c.n, LETTERS.length, TARGETS) : null,
+          pressed: {p: false, l: false},
+          st: {p: {hit: 0, miss: 0, fa: 0}, l: {hit: 0, miss: 0, fa: 0}},
+        };
+        step();
+      }
+      const isTarget = (ch, i) => {
+        const s = ch === 'p' ? run.pos : run.let;
+        return i >= run.c.n && s[i] === s[i - run.c.n];
+      };
+      function evaluate(i) {
+        for (const ch of run.c.dual ? ['p', 'l'] : ['p']) {
+          if (i < run.c.n) continue;
+          const t = isTarget(ch, i), p = run.pressed[ch], s = run.st[ch];
+          if (t && p) s.hit++;
+          else if (t && !p) { s.miss++; const b = btn(ch); if (b) { b.classList.add('miss'); later(() => b.classList.remove('miss'), 400); } }
+          else if (!t && p) s.fa++;
+        }
+      }
+      function step() {
+        if (stopped) return;
+        if (run.i >= 0) evaluate(run.i);
+        run.i++;
+        if (run.i >= run.T) { endBlock(); return; }
+        run.pressed = {p: false, l: false};
+        $$('.nb-btns button', st).forEach(b => b.classList.remove('ok', 'bad'));
+        const sub = $('#nbsub', st); if (sub) sub.textContent = `Round ${blocks.length + 1} · ${run.i + 1}/${run.T}`;
+        const cell = $(`.nb-cell[data-i="${run.pos[run.i]}"]`, st);
+        cell.classList.add('on');
+        if (run.let) cell.textContent = LETTERS[run.let[run.i]];
+        later(() => { cell.classList.remove('on'); cell.textContent = ''; }, SHOW_MS);
+        later(step, run.c.isi);
+      }
+      function press(ch) {
+        if (!run || stopped || run.i < 0 || run.i >= run.T || run.pressed[ch]) return;
+        if (ch === 'l' && !run.c.dual) return;
+        run.pressed[ch] = true;
+        const b = btn(ch);
+        if (b) b.classList.add(isTarget(ch, run.i) ? 'ok' : 'bad');
+      }
+      function endBlock() {
+        const c = run.c, chs = c.dual ? ['p', 'l'] : ['p'];
+        const errs = chs.map(ch => run.st[ch].miss + run.st[ch].fa);
+        const nonT = run.T - c.n - TARGETS;
+        // score: hit rate minus false-alarm rate, averaged over channels
+        const score = Math.round(100 * chs.reduce((s, ch) => s + clamp(run.st[ch].hit / TARGETS - run.st[ch].fa / nonT, 0, 1), 0) / chs.length);
+        const lvl = ctx.level;
+        let change = 0;
+        if (errs.every(e => e < 3)) change = 1; else if (errs.some(e => e > 5)) change = -1;
+        blocks.push({lvl, label: `${c.dual ? 'Dual ' : ''}${c.n}-back`, score, errs, st: run.st, dual: c.dual});
+        ctx.setLevel(lvl + change);
+        maxLevel = Math.max(maxLevel, ctx.level);
+        run = null;
+        const errTxt = c.dual ? `${errs[0]} position, ${errs[1]} letter mistakes` : `${errs[0]} mistake${errs[0] === 1 ? '' : 's'}`;
+        msg(`${change > 0 ? '<span style="color:var(--good)">▲ Level up!</span>' : change < 0 ? '<span style="color:var(--bad)">▼ Level down</span>' : 'Same level'} · ${errTxt}`);
+        if (ctx.quick || ctx.timeUp()) { later(finish, 1600); return; }
+        later(() => countdown(startBlock), 1800);
+      }
+      function finish() {
+        stopped = true; clearAll();
+        if (!blocks.length) { ctx.finish(null); return; }
+        const avg = Math.round(blocks.reduce((s, b) => s + b.score, 0) / blocks.length);
+        const sum = (ch, k) => blocks.reduce((s, b) => s + (b.st[ch] ? b.st[ch][k] : 0), 0);
+        const anyDual = blocks.some(b => b.dual);
+        const details = [
+          ['Rounds', blocks.length],
+          ['Highest level reached', `${maxLevel} (${IMPL.nback.levelLabel(maxLevel).split(' · ')[0]})`],
+          ['Position: hits / missed / wrong taps', `${sum('p', 'hit')} / ${sum('p', 'miss')} / ${sum('p', 'fa')}`],
+        ];
+        if (anyDual) details.push(['Letter: hits / missed / wrong taps', `${sum('l', 'hit')} / ${sum('l', 'miss')} / ${sum('l', 'fa')}`]);
+        details.push(['Round scores', blocks.map(b => b.score).join(', ')]);
+        ctx.finish({score: avg, maxLevel, details});
+      }
+      ctx.onPause = () => { clearAll(); run = null; };
+      ctx.onResume = () => { stopped = false; countdown(startBlock); };
+      ctx.endEarly = finish;
+      const key = e => { if (e.key === 'a' || e.key === 'A') press('p'); if (e.key === 'l' || e.key === 'L') press('l'); };
+      document.addEventListener('keydown', key);
+      const origFinish = ctx.finish;
+      ctx.finish = r => { document.removeEventListener('keydown', key); origFinish(r); };
+      countdown(startBlock);
+    },
+  };
+})();
+
+render();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
