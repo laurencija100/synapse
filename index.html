@@ -208,11 +208,11 @@ const game = id => GAMES.find(g => g.id === id);
 const IMPL = {}; // game id -> implementation (only built games are here)
 const ready = id => !!IMPL[id];
 const DAILY_SECS = 15 * 60;
-const VERSION = 'v7'; // keep in step with CACHE in sw.js
+const VERSION = 'v8'; // keep in step with CACHE in sw.js
 
 // ---------- storage ----------
 const KEY = 'synapse.v1';
-function freshState() { return {v: 1, levels: {}, best: {}, history: [], cycle: 0, ptr: {}, days: {}}; }
+function freshState() { return {v: 1, levels: {}, best: {}, history: [], cycle: 0, ptr: {}, days: {}, facts: {}}; }
 function load() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.v === 1) return Object.assign(freshState(), d); } catch (e) {}
   return freshState();
@@ -377,19 +377,21 @@ function openIntro(id, mode) {
     <span class="chip" style="--c:var(--${g.area})">${area(g.area).icon} ${area(g.area).name}</span>
     <h1>${g.name}</h1>
     <div class="card"><ul class="howto" style="padding-left:20px;margin:0">${impl.howTo.map(l => `<li>${l}</li>`).join('')}</ul></div>
-    <div class="card">
+    ${impl.levelInfo ? `<div class="card" style="text-align:center">${impl.levelInfo()}</div>` : `<div class="card">
       <div class="stepper"><button id="lm">−</button><div style="text-align:center"><b>Level <span id="lv"></span></b><div class="sub" id="ld"></div></div><button id="lp">+</button></div>
       <div class="sub" style="text-align:center;margin-top:6px">Adjusts automatically as you play</div>
-    </div>
+    </div>`}
     <div class="card"><details class="sci"><summary>🔬 Why this game?</summary>${impl.science.map(p => `<p>${p}</p>`).join('')}</details></div>
     ${impl.practice ? `<button class="${S.history.some(h => h.g === id) ? 'btn-wide' : 'btn-primary'}" id="prac" style="margin-bottom:10px">🎓 Guided practice${S.history.some(h => h.g === id) ? '' : ' (start here)'}</button>` : ''}
     <button class="btn-primary" id="start">Start · ${fmtTime(secs)}</button>
     ${mode === 'free' ? '<button class="btn-wide" id="quick" style="margin-top:10px">Quick round</button>' : ''}`;
   const pr = $('#prac'); if (pr) pr.onclick = () => play(id, mode, secs, true, true);
-  const showLvl = () => { $('#lv').textContent = lvl; $('#ld').textContent = impl.levelLabel(lvl); };
-  showLvl();
-  $('#lm').onclick = () => { lvl = clamp(lvl - 1, 1, impl.maxLevel); showLvl(); };
-  $('#lp').onclick = () => { lvl = clamp(lvl + 1, 1, impl.maxLevel); showLvl(); };
+  if (!impl.levelInfo) {
+    const showLvl = () => { $('#lv').textContent = lvl; $('#ld').textContent = impl.levelLabel(lvl); };
+    showLvl();
+    $('#lm').onclick = () => { lvl = clamp(lvl - 1, 1, impl.maxLevel); showLvl(); };
+    $('#lp').onclick = () => { lvl = clamp(lvl + 1, 1, impl.maxLevel); showLvl(); };
+  }
   $('#back').onclick = render;
   $('#start').onclick = () => { S.levels[id] = lvl; save(); play(id, mode, secs, false); };
   const q = $('#quick'); if (q) q.onclick = () => { S.levels[id] = lvl; save(); play(id, mode, secs, true); };
@@ -445,7 +447,8 @@ function play(id, mode, secs, quick, practice = false) {
     const newLvl = res.maxLevel > b.level, newScore = res.score > b.score;
     S.best[id] = {level: Math.max(b.level, res.maxLevel), score: Math.max(b.score, res.score)};
     save();
-    if (mode === 'session' && !quick && elapsed >= secs * 0.8) markDone(id);
+    // a game counts toward today's session when you play most of its slot, or it says you're all caught up
+    if (mode === 'session' && !quick && (elapsed >= secs * 0.8 || res.complete)) markDone(id);
     results(id, mode, res, l0, ctx.level, newLvl && b.level > 0, newScore && b.score > 0, used);
   }
   impl.start(ctx);
@@ -1096,6 +1099,294 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
       layout();
       if (ctx.practice) { msg('Tap the colour of the <b>ink</b>, not what the word says.'); later(newTrial, 2200); }
       else newTrial();
+    },
+  };
+})();
+
+// =====================================================================
+// GAME: History Facts (spaced retrieval practice, Leitner boxes)
+// =====================================================================
+// Fact bank: [question, answer, [3 wrong options], short note]. Append only: a fact's id is its position.
+const HISTORY = [
+  ['Which civilization built Machu Picchu?', 'The Inca', ['The Aztecs', 'The Maya', 'The Olmecs'], 'Built around 1450 in the Peruvian Andes, likely as an estate for the emperor Pachacuti.'],
+  ['In which year did the Berlin Wall fall?', '1989', ['1985', '1991', '1979'], 'The border opened on 9 November 1989. Germany reunified the following year.'],
+  ['Who was the first emperor of a unified China?', 'Qin Shi Huang', ['Kublai Khan', 'Confucius', 'Sun Yat-sen'], 'He unified China in 221 BC and was buried with the Terracotta Army.'],
+  ['Which people invented cuneiform, one of the earliest writing systems?', 'The Sumerians', ['The Egyptians', 'The Phoenicians', 'The Greeks'], 'Wedge-shaped marks pressed into clay tablets in Mesopotamia, around 3200 BC.'],
+  ['Whose expedition was the first to sail around the world (1519–1522)?', 'Ferdinand Magellan\'s', ['Vasco da Gama\'s', 'Christopher Columbus\'s', 'James Cook\'s'], 'Magellan was killed in the Philippines in 1521. Juan Sebastián Elcano brought the last ship home.'],
+  ['In which year did the French Revolution begin with the storming of the Bastille?', '1789', ['1776', '1799', '1815'], '14 July, the date of the storming, is now France\'s national day.'],
+  ['Who introduced the movable-type printing press to Europe around 1440?', 'Johannes Gutenberg', ['Leonardo da Vinci', 'William Caxton', 'Galileo Galilei'], 'His Bible, printed around 1455, was the first major book printed with movable type in Europe.'],
+  ['What was the capital of the Byzantine Empire?', 'Constantinople', ['Rome', 'Athens', 'Alexandria'], 'Today\'s Istanbul. It fell to the Ottoman Turks in 1453.'],
+  ['In which year did humans first land on the Moon?', '1969', ['1965', '1972', '1961'], 'Apollo 11: Neil Armstrong and Buzz Aldrin walked on the Moon on 20 July 1969.'],
+  ['Which pharaoh\'s nearly intact tomb did Howard Carter discover in 1922?', 'Tutankhamun', ['Ramesses II', 'Khufu', 'Akhenaten'], 'The "boy king" ruled around 1332–1323 BC and died at about 19.'],
+  ['Who was the first person to travel into space?', 'Yuri Gagarin', ['Neil Armstrong', 'Alan Shepard', 'John Glenn'], 'He orbited the Earth once aboard Vostok 1 on 12 April 1961.'],
+  ['Which war was fought between the Union and the Confederacy?', 'The American Civil War', ['The War of 1812', 'The American Revolutionary War', 'The Spanish–American War'], 'It lasted from 1861 to 1865 and ended slavery in the United States.'],
+  ['Who wrote The Communist Manifesto with Friedrich Engels?', 'Karl Marx', ['Vladimir Lenin', 'Leon Trotsky', 'Pierre-Joseph Proudhon'], 'Published in 1848, a year of revolutions across Europe.'],
+  ['Which charter, agreed by King John of England in 1215, limited the king\'s power?', 'Magna Carta', ['The Bill of Rights', 'The Domesday Book', 'The Petition of Right'], 'It established that the king was also subject to the law.'],
+  ['Which West African empire was ruled by Mansa Musa, famous for his wealth?', 'The Mali Empire', ['The Songhai Empire', 'The Kingdom of Aksum', 'The Ashanti Empire'], 'His pilgrimage to Mecca in 1324 spent so much gold it affected prices in Cairo.'],
+  ['In which year did World War I begin?', '1914', ['1912', '1916', '1918'], 'Sparked by the assassination of Archduke Franz Ferdinand in Sarajevo.'],
+  ['In which year did World War II end?', '1945', ['1944', '1946', '1943'], 'Germany surrendered in May, Japan in August/September 1945.'],
+  ['Who was the first woman to win a Nobel Prize?', 'Marie Curie', ['Rosalind Franklin', 'Ada Lovelace', 'Florence Nightingale'], 'Physics in 1903, then Chemistry in 1911. She is the only person to win in two sciences.'],
+  ['Which Wonder of the Ancient World stood at the harbour of Alexandria?', 'The Lighthouse (Pharos)', ['The Colossus of Rhodes', 'The Hanging Gardens', 'The Temple of Artemis'], 'Over 100 m tall, it guided ships for centuries before earthquakes destroyed it.'],
+  ['Who led the 1930 Salt March against British rule in India?', 'Mahatma Gandhi', ['Jawaharlal Nehru', 'Muhammad Ali Jinnah', 'B. R. Ambedkar'], 'A 390 km walk to the sea to make salt, protesting the British salt tax.'],
+  ['In which year did Christopher Columbus first reach the Americas?', '1492', ['1488', '1498', '1519'], 'He landed in the Bahamas while trying to reach Asia by sailing west.'],
+  ['Which empire did Genghis Khan found?', 'The Mongol Empire', ['The Ottoman Empire', 'The Persian Empire', 'The Mughal Empire'], 'Founded in 1206, it became the largest connected land empire in history.'],
+  ['Who was the first President of the United States?', 'George Washington', ['John Adams', 'Thomas Jefferson', 'Benjamin Franklin'], 'He served from 1789 to 1797 and chose not to run for a third term.'],
+  ['Which ship sank on its first voyage in April 1912?', 'The Titanic', ['The Lusitania', 'The Britannic', 'The Mayflower'], 'It struck an iceberg in the North Atlantic. More than 1,500 people died.'],
+  ['Which Roman city was buried by the eruption of Mount Vesuvius in AD 79?', 'Pompeii', ['Carthage', 'Troy', 'Knossos'], 'The ash preserved the city so well that daily Roman life can still be seen there.'],
+  ['Who published On the Origin of Species (1859), explaining evolution by natural selection?', 'Charles Darwin', ['Gregor Mendel', 'Isaac Newton', 'Alfred Nobel'], 'Ideas shaped by his voyage on HMS Beagle, including the Galápagos Islands.'],
+  ['Which country gave the Statue of Liberty to the United States?', 'France', ['The United Kingdom', 'Spain', 'The Netherlands'], 'Dedicated in New York Harbor in 1886.'],
+  ['Which Greek city-state, known for its warrior culture, fought the Persians at Thermopylae?', 'Sparta', ['Athens', 'Corinth', 'Thebes'], 'In 480 BC King Leonidas and his 300 Spartans held the pass against a huge Persian army.'],
+  ['In which year did the Soviet Union break up?', '1991', ['1989', '1993', '1985'], 'It split into 15 independent countries in December 1991.'],
+  ['Who painted the ceiling of the Sistine Chapel?', 'Michelangelo', ['Raphael', 'Leonardo da Vinci', 'Botticelli'], 'He painted it between 1508 and 1512, mostly standing on scaffolding.'],
+  ['Which plague killed perhaps a third of Europe\'s population in the 1340s–1350s?', 'The Black Death', ['The Spanish flu', 'The Plague of Justinian', 'Smallpox'], 'Bubonic plague, spread along trade routes from Central Asia.'],
+  ['Which empire built the Colosseum?', 'The Roman Empire', ['Ancient Greece', 'The Byzantine Empire', 'The Etruscans'], 'Completed in AD 80, it could hold around 50,000 spectators.'],
+  ['Who was the first female Prime Minister of the United Kingdom?', 'Margaret Thatcher', ['Theresa May', 'Queen Victoria', 'Indira Gandhi'], 'She served from 1979 to 1990.'],
+  ['Which country first gave women the vote in national elections, in 1893?', 'New Zealand', ['Finland', 'Australia', 'The United States'], 'A petition signed by nearly a quarter of the adult female population won the change.'],
+  ['Which Macedonian king conquered the Persian Empire?', 'Alexander the Great', ['Philip II', 'Darius III', 'Ptolemy I'], 'He built an empire from Greece to India and died in 323 BC, aged 32.'],
+  ['Which explorer first reached India by sea from Europe, in 1498?', 'Vasco da Gama', ['Bartolomeu Dias', 'Ferdinand Magellan', 'Christopher Columbus'], 'He sailed around Africa\'s Cape of Good Hope to reach Calicut.'],
+  ['What was the network of trade routes linking China and the Mediterranean called?', 'The Silk Road', ['The Amber Road', 'The Royal Road', 'The Appian Way'], 'Silk, spices, ideas and religions travelled along it for over 1,500 years.'],
+  ['Which 1919 treaty formally ended World War I with Germany?', 'The Treaty of Versailles', ['The Treaty of Paris', 'The Peace of Westphalia', 'The Treaty of Brest-Litovsk'], 'Its harsh terms on Germany fed resentment that helped lead to World War II.'],
+  ['Which Chinese dynasty built most of the Great Wall that survives today?', 'The Ming dynasty', ['The Qin dynasty', 'The Han dynasty', 'The Tang dynasty'], 'Earlier walls existed, but most of today\'s brick-and-stone wall is Ming (1368–1644).'],
+  ['Who discovered penicillin in 1928?', 'Alexander Fleming', ['Louis Pasteur', 'Joseph Lister', 'Edward Jenner'], 'He noticed mould killing bacteria in a dish he had left out. It became the first widely used antibiotic.'],
+  ['Who developed the first successful vaccine, against smallpox, in 1796?', 'Edward Jenner', ['Louis Pasteur', 'Robert Koch', 'Jonas Salk'], 'He used material from cowpox. "Vaccine" comes from vacca, Latin for cow.'],
+  ['Which empire did Suleiman the Magnificent rule?', 'The Ottoman Empire', ['The Safavid Empire', 'The Mughal Empire', 'The Byzantine Empire'], 'He ruled from 1520 to 1566, the empire\'s height.'],
+  ['In which year was the US Declaration of Independence adopted?', '1776', ['1783', '1789', '1765'], 'Adopted on 4 July 1776, now Independence Day.'],
+  ['What was the capital of the Aztec Empire?', 'Tenochtitlan', ['Cusco', 'Teotihuacan', 'Chichén Itzá'], 'Built on an island in a lake. Mexico City stands on its ruins.'],
+  ['Who was the first Mughal emperor of India?', 'Babur', ['Akbar', 'Shah Jahan', 'Aurangzeb'], 'He founded the empire after winning the First Battle of Panipat in 1526.'],
+  ['Which Mughal emperor built the Taj Mahal?', 'Shah Jahan', ['Akbar', 'Babur', 'Aurangzeb'], 'Built as a tomb for his wife Mumtaz Mahal, completed around 1653.'],
+  ['Who first reached the summit of Mount Everest, in 1953?', 'Edmund Hillary and Tenzing Norgay', ['George Mallory and Andrew Irvine', 'Reinhold Messner and Peter Habeler', 'Edmund Hillary and George Mallory'], 'They reached the top on 29 May 1953.'],
+  ['Who led the first expedition to reach the South Pole, in 1911?', 'Roald Amundsen', ['Robert Falcon Scott', 'Ernest Shackleton', 'Robert Peary'], 'He beat Scott\'s British team by about five weeks.'],
+  ['Who became South Africa\'s first Black president in 1994 after 27 years in prison?', 'Nelson Mandela', ['Desmond Tutu', 'Steve Biko', 'Thabo Mbeki'], 'His election marked the end of apartheid.'],
+  ['In which year was the last Western Roman emperor deposed?', 'AD 476', ['AD 410', 'AD 527', 'AD 395'], 'Romulus Augustulus was removed by Odoacer. This is often used as the end of ancient Rome.'],
+  ['Which Scandinavian seafarers raided and settled across Europe from about 793 to 1066?', 'The Vikings', ['The Goths', 'The Saxons', 'The Huns'], 'They also reached Iceland, Greenland and North America around 1000.'],
+  ['Which battle in 1066 made William the Conqueror king of England?', 'The Battle of Hastings', ['The Battle of Agincourt', 'The Battle of Bannockburn', 'The Battle of Stamford Bridge'], 'King Harold II was killed, traditionally by an arrow to the eye.'],
+  ['Who argued in 1543 that the Earth orbits the Sun?', 'Nicolaus Copernicus', ['Galileo Galilei', 'Ptolemy', 'Johannes Kepler'], 'His book appeared the year he died, starting the "Copernican Revolution".'],
+  ['Who set out the laws of motion and universal gravitation in 1687?', 'Isaac Newton', ['Galileo Galilei', 'Johannes Kepler', 'René Descartes'], 'In his book Principia Mathematica.'],
+  ['Who started the Protestant Reformation with his 95 Theses in 1517?', 'Martin Luther', ['John Calvin', 'Huldrych Zwingli', 'Jan Hus'], 'He challenged the Catholic Church\'s sale of indulgences.'],
+  ['In which battle was Napoleon finally defeated, in 1815?', 'Waterloo', ['Austerlitz', 'Trafalgar', 'Leipzig'], 'Fought in present-day Belgium. He was exiled to Saint Helena, where he died.'],
+  ['Which canal, opened in 1869, links the Mediterranean and the Red Sea?', 'The Suez Canal', ['The Panama Canal', 'The Kiel Canal', 'The Corinth Canal'], 'Ships between Europe and Asia no longer had to sail around Africa.'],
+  ['In which year did the Panama Canal open?', '1914', ['1904', '1921', '1899'], 'It cut the sea route from New York to San Francisco by about 13,000 km.'],
+  ['Who received the first US patent for the telephone, in 1876?', 'Alexander Graham Bell', ['Thomas Edison', 'Nikola Tesla', 'Guglielmo Marconi'], 'His first words on it reportedly were "Mr. Watson, come here."'],
+  ['Who made the first powered, controlled aeroplane flight, in 1903?', 'The Wright brothers', ['The Montgolfier brothers', 'The Lumière brothers', 'Charles Lindbergh'], 'At Kitty Hawk, North Carolina. The first flight lasted 12 seconds.'],
+  ['For which pharaoh was the Great Pyramid of Giza built?', 'Khufu', ['Tutankhamun', 'Ramesses II', 'Djoser'], 'Built around 2560 BC, it was the tallest human-made structure for about 3,800 years.'],
+  ['Which Babylonian king\'s law code is famous for "an eye for an eye"?', 'Hammurabi', ['Nebuchadnezzar II', 'Sargon of Akkad', 'Gilgamesh'], 'Carved on a stone pillar around 1754 BC, now in the Louvre.'],
+  ['Who was the first Roman emperor?', 'Augustus', ['Julius Caesar', 'Nero', 'Caligula'], 'Caesar\'s adopted heir. He became emperor in 27 BC.'],
+  ['In which year was Julius Caesar assassinated?', '44 BC', ['27 BC', '52 BC', 'AD 14'], 'Stabbed by senators on the Ides of March (15 March).'],
+  ['Which civilization built the cities of Tikal and Chichén Itzá?', 'The Maya', ['The Aztecs', 'The Inca', 'The Olmecs'], 'The Maya also developed advanced writing, mathematics and calendars.'],
+  ['What title did Japan\'s military rulers hold until 1868?', 'Shogun', ['Daimyo', 'Samurai', 'Mikado'], 'The Meiji Restoration of 1868 returned power to the emperor.'],
+  ['Who founded the Persian (Achaemenid) Empire?', 'Cyrus the Great', ['Darius I', 'Xerxes I', 'Cambyses II'], 'Around 550 BC. He is known for letting conquered peoples keep their customs.'],
+  ['In which year did the Chernobyl nuclear disaster happen?', '1986', ['1979', '1991', '1984'], 'A reactor exploded in Soviet Ukraine. The area is still largely abandoned.'],
+  ['Which war did the Peace of Westphalia end in 1648?', 'The Thirty Years\' War', ['The Hundred Years\' War', 'The Seven Years\' War', 'The Wars of the Roses'], 'It shaped the idea of independent sovereign states in Europe.'],
+  ['How long did the Hundred Years\' War (1337–1453) actually last?', '116 years', ['100 years', '99 years', '132 years'], 'Fought between England and France, with long truces in between.'],
+  ['Which Egyptian queen allied with Julius Caesar and Mark Antony?', 'Cleopatra VII', ['Nefertiti', 'Hatshepsut', 'Nefertari'], 'The last active ruler of Ptolemaic Egypt. She died in 30 BC.'],
+  ['Which empire was the largest in history by total area?', 'The British Empire', ['The Mongol Empire', 'The Russian Empire', 'The Spanish Empire'], 'Around 1920 it covered about a quarter of the world\'s land. The Mongol Empire was the largest connected one.'],
+  ['Which philosopher tutored the young Alexander the Great?', 'Aristotle', ['Plato', 'Socrates', 'Pythagoras'], 'Aristotle had himself studied under Plato, who had learned from Socrates.'],
+  ['Which Athenian philosopher was sentenced to death in 399 BC for "corrupting the youth"?', 'Socrates', ['Plato', 'Aristotle', 'Diogenes'], 'He was executed by drinking hemlock. He wrote nothing himself. We know him through Plato.'],
+  ['Which Spanish conquistador conquered the Inca Empire?', 'Francisco Pizarro', ['Hernán Cortés', 'Vasco Núñez de Balboa', 'Hernando de Soto'], 'He captured the Inca emperor Atahualpa in 1532.'],
+  ['Which Spanish conquistador conquered the Aztec Empire (1519–1521)?', 'Hernán Cortés', ['Francisco Pizarro', 'Vasco Núñez de Balboa', 'Juan Ponce de León'], 'Helped by thousands of local allies and by diseases like smallpox.'],
+  ['Which Indian emperor turned to Buddhism after the bloody Kalinga war?', 'Ashoka', ['Chandragupta Maurya', 'Akbar', 'Harsha'], 'Around 260 BC. His edicts on rocks and pillars promoted non-violence.'],
+  ['Which religion was founded by Siddhartha Gautama?', 'Buddhism', ['Jainism', 'Hinduism', 'Sikhism'], 'He lived in northern India and Nepal around the 5th century BC.'],
+  ['Which Carthaginian general crossed the Alps with war elephants to attack Rome?', 'Hannibal', ['Hamilcar Barca', 'Scipio Africanus', 'Hasdrubal'], 'In 218 BC, during the Second Punic War.'],
+  ['Who was crowned Emperor of the Romans by the Pope on Christmas Day, 800?', 'Charlemagne', ['Otto I', 'Clovis I', 'Charles Martel'], 'King of the Franks. He ruled much of Western Europe.'],
+  ['Which Mongol ruler founded the Yuan dynasty in China?', 'Kublai Khan', ['Genghis Khan', 'Ögedei Khan', 'Tamerlane'], 'Genghis Khan\'s grandson. He ruled China from 1271.'],
+  ['Which Venetian merchant wrote about his years at Kublai Khan\'s court?', 'Marco Polo', ['Ibn Battuta', 'Zheng He', 'Niccolò Machiavelli'], 'His travel book made Europeans curious about Asia.'],
+  ['Which Chinese admiral led huge treasure fleets across the Indian Ocean (1405–1433)?', 'Zheng He', ['Sun Tzu', 'Koxinga', 'Li Bai'], 'His fleets reached Arabia and East Africa, decades before Columbus sailed.'],
+  ['Which Moroccan traveller journeyed over 100,000 km across Africa and Asia in the 1300s?', 'Ibn Battuta', ['Marco Polo', 'Leo Africanus', 'Zheng He'], 'He travelled for about 30 years, further than any known traveller before him.'],
+  ['Which 1494 treaty divided newly found lands between Spain and Portugal?', 'The Treaty of Tordesillas', ['The Treaty of Utrecht', 'The Treaty of Zaragoza', 'The Treaty of Paris'], 'This is why Brazil speaks Portuguese while most of Latin America speaks Spanish.'],
+  ['Which Ethiopian emperor defeated Italy at the Battle of Adwa in 1896?', 'Menelik II', ['Haile Selassie', 'Tewodros II', 'Yohannes IV'], 'The victory kept Ethiopia independent during the European scramble for Africa.'],
+  ['Which country became independent in 1804 after a successful revolt by enslaved people?', 'Haiti', ['Jamaica', 'Cuba', 'The Dominican Republic'], 'The only nation born from a successful slave revolt.'],
+  ['Which leader freed much of South America from Spain and has a country named after him?', 'Simón Bolívar', ['José de San Martín', 'Bernardo O\'Higgins', 'Che Guevara'], 'Bolivia is named after him.'],
+  ['Which crash in 1929 helped trigger the Great Depression?', 'The Wall Street Crash', ['The Panic of 1873', 'The South Sea Bubble', 'The Dot-com crash'], 'The US stock market lost about a quarter of its value in two days that October.'],
+  ['Which organization was founded in 1945 to keep international peace?', 'The United Nations', ['The League of Nations', 'NATO', 'The European Union'], 'It replaced the League of Nations, which had failed to prevent World War II.'],
+  ['In which year was NATO founded?', '1949', ['1945', '1955', '1961'], 'A military alliance of North American and European countries.'],
+  ['Which 1962 standoff brought the US and USSR closest to nuclear war?', 'The Cuban Missile Crisis', ['The Berlin Blockade', 'The Bay of Pigs invasion', 'The Korean War'], '13 tense days in October 1962 over Soviet missiles in Cuba.'],
+  ['What was the first artificial satellite, launched in 1957?', 'Sputnik 1', ['Explorer 1', 'Vostok 1', 'Telstar'], 'Launched by the Soviet Union. It started the Space Race.'],
+  ['Who invented the World Wide Web in 1989?', 'Tim Berners-Lee', ['Vint Cerf', 'Bill Gates', 'Steve Jobs'], 'He proposed it while working at CERN in Switzerland.'],
+  ['Which country was divided at the 38th parallel after World War II?', 'Korea', ['Vietnam', 'Germany', 'China'], 'Vietnam was split at the 17th parallel.'],
+  ['Who was the first Chancellor of the German Empire (1871)?', 'Otto von Bismarck', ['Kaiser Wilhelm I', 'Konrad Adenauer', 'Frederick the Great'], 'Called the "Iron Chancellor". He unified Germany through a series of wars.'],
+  ['Whose "Expedition of the Thousand" in 1860 helped unify Italy?', 'Giuseppe Garibaldi', ['Giuseppe Mazzini', 'Count Cavour', 'Victor Emmanuel II'], 'His volunteers, the "Redshirts", conquered Sicily and southern Italy.'],
+  ['In which year did the Meiji Restoration begin Japan\'s rapid modernization?', '1868', ['1853', '1889', '1905'], 'Japan went from a feudal society to an industrial power within decades.'],
+  ['Which ancient city-state is called the birthplace of democracy?', 'Athens', ['Sparta', 'Rome', 'Corinth'], 'Around 508 BC, male citizens began voting directly on laws.'],
+  ['Which Byzantine emperor built the Hagia Sophia (completed 537)?', 'Justinian I', ['Constantine I', 'Theodosius I', 'Basil II'], 'It was the world\'s largest cathedral for nearly a thousand years.'],
+  ['Who made Constantinople the new capital of the Roman Empire in 330?', 'Constantine the Great', ['Justinian I', 'Diocletian', 'Theodosius I'], 'The city was named after him. He was also the first Christian Roman emperor.'],
+  ['In which year did Constantinople fall to the Ottoman Turks?', '1453', ['1204', '1492', '1389'], 'Sultan Mehmed II\'s victory ended the Byzantine Empire.'],
+  ['Which 1569 union created the Polish–Lithuanian Commonwealth?', 'The Union of Lublin', ['The Union of Krewo', 'The Peace of Thorn', 'The Treaty of Riga'], 'The Commonwealth became one of Europe\'s largest states. Krewo (1385) was the earlier royal union.'],
+  ['In which 1410 battle did Poland and Lithuania defeat the Teutonic Knights?', 'The Battle of Grunwald', ['The Battle of Vienna', 'The Battle of Mohács', 'The Battle on the Ice'], 'One of the largest battles of medieval Europe, also called Tannenberg or Žalgiris.'],
+  ['What was the 1989 human chain of about 2 million people across Estonia, Latvia and Lithuania called?', 'The Baltic Way', ['The Singing Revolution', 'The Velvet Revolution', 'Solidarity'], 'On 23 August 1989, it stretched about 675 km to demand independence from the USSR.'],
+  ['Which Polish trade union movement, led by Lech Wałęsa, challenged communist rule?', 'Solidarity', ['Charter 77', 'Sąjūdis', 'The Velvet Revolution'], 'Founded in 1980 at the Gdańsk shipyard.'],
+  ['Which Soviet leader introduced glasnost (openness) and perestroika (restructuring)?', 'Mikhail Gorbachev', ['Leonid Brezhnev', 'Nikita Khrushchev', 'Boris Yeltsin'], 'Leader from 1985 to 1991. He won the Nobel Peace Prize in 1990.'],
+  ['Who proclaimed the People\'s Republic of China in 1949?', 'Mao Zedong', ['Chiang Kai-shek', 'Deng Xiaoping', 'Sun Yat-sen'], 'Chiang Kai-shek\'s Nationalists retreated to Taiwan.'],
+  ['Which two countries were created by the 1947 Partition of British India?', 'India and Pakistan', ['India and Bangladesh', 'Pakistan and Bangladesh', 'India and Sri Lanka'], 'East Pakistan later became Bangladesh, in 1971.'],
+  ['Who was US president during the American Civil War?', 'Abraham Lincoln', ['Ulysses S. Grant', 'Andrew Jackson', 'Theodore Roosevelt'], 'He was assassinated in April 1865, days after the war effectively ended.'],
+  ['Which 1863 order by Lincoln declared enslaved people in Confederate states free?', 'The Emancipation Proclamation', ['The Gettysburg Address', 'The Bill of Rights', 'The 13th Amendment'], 'The 13th Amendment (1865) then abolished slavery nationwide.'],
+  ['Who gave the "I Have a Dream" speech in 1963?', 'Martin Luther King Jr.', ['Malcolm X', 'John F. Kennedy', 'Rosa Parks'], 'Delivered to about 250,000 people at the March on Washington.'],
+  ['What did the Rosetta Stone help scholars decipher?', 'Egyptian hieroglyphs', ['Linear B', 'Cuneiform', 'Maya glyphs'], 'The same text in three scripts. Champollion cracked it in 1822.'],
+  ['On which island did the Bronze Age Minoan civilization flourish?', 'Crete', ['Cyprus', 'Sicily', 'Rhodes'], 'Famous for the palace of Knossos and the legend of the Minotaur.'],
+  ['Which city was besieged by the Greeks in Homer\'s Iliad?', 'Troy', ['Sparta', 'Mycenae', 'Ithaca'], 'The real Troy was in today\'s Turkey and was excavated in the 1870s.'],
+  ['In which year did the Great Fire of London happen?', '1666', ['1605', '1688', '1720'], 'It burned for four days and destroyed most of the medieval city.'],
+  ['Which English queen\'s navy defeated the Spanish Armada in 1588?', 'Elizabeth I', ['Mary I', 'Victoria', 'Anne'], 'Storms wrecked many of the retreating Spanish ships.'],
+  ['In which century did the Industrial Revolution begin in Britain?', 'The 18th century', ['The 17th century', 'The 19th century', 'The 16th century'], 'From around 1760, starting with textiles, coal and steam power.'],
+  ['Whose improvements to the steam engine in the 1760s–1770s powered the Industrial Revolution?', 'James Watt', ['Thomas Newcomen', 'George Stephenson', 'Isambard Kingdom Brunel'], 'The power unit, the watt, is named after him.'],
+  ['Who was the first woman to fly solo across the Atlantic, in 1932?', 'Amelia Earhart', ['Amy Johnson', 'Bessie Coleman', 'Valentina Tereshkova'], 'She disappeared over the Pacific in 1937 while trying to fly around the world.'],
+  ['Who was the first woman in space, in 1963?', 'Valentina Tereshkova', ['Sally Ride', 'Svetlana Savitskaya', 'Mae Jemison'], 'She orbited the Earth 48 times aboard Vostok 6.'],
+  ['Jonas Salk\'s vaccine, announced in 1955, protected against which disease?', 'Polio', ['Smallpox', 'Measles', 'Tuberculosis'], 'He chose not to patent it.'],
+  ['Which pandemic of 1918–1920 killed tens of millions of people worldwide?', 'The Spanish flu', ['The Black Death', 'The Asian flu', 'Cholera'], 'It infected about a third of the world\'s population.'],
+  ['Which Habsburg-ruled dual monarchy collapsed at the end of World War I?', 'Austria-Hungary', ['Prussia', 'The Holy Roman Empire', 'Bohemia'], 'It split into several new states, including Czechoslovakia and Hungary.'],
+];
+
+(() => {
+  const INTERVAL = [0, 1, 3, 7, 16, 35];  // days until next review, by box
+  const MAX_NEW = 8;
+  const deck = () => S.facts || (S.facts = {});
+  const mastered = () => Object.values(deck()).filter(c => c.b >= 3).length;
+  const levelFromMastery = () => clamp(1 + Math.floor(mastered() / 6), 1, 20);
+  const dueCount = () => Object.values(deck()).filter(c => c.due <= dayKey()).length;
+
+  IMPL.history = {
+    maxLevel: 20,
+    levelLabel: () => '',
+    levelInfo: () => {
+      const seen = Object.keys(deck()).length;
+      return `<b>Level ${levelFromMastery()}</b><div class="sub">${mastered()} of ${HISTORY.length} facts mastered (7+ day stage) · ${seen} seen · ${dueCount()} due for review</div>
+        <div class="sub" style="margin-top:4px">Your level grows as facts reach long review intervals.</div>`;
+    },
+    howTo: [
+      '<b>New fact:</b> read it and try to remember it. You\'ll be quizzed on it a few cards later.',
+      '<b>Facts you\'re still learning:</b> pick from 4 options.',
+      '<b>Facts you know:</b> think of the answer, tap <b>Show answer</b>, then be honest: <b>Knew it</b> or <b>Didn\'t</b>.',
+      'Each correct answer spaces the next review further out (1 → 3 → 7 → 16 → 35 days). A miss brings it back tomorrow.',
+      'Each game does your due reviews first, then teaches new facts.',
+    ],
+    science: [
+      'Trains <b>long-term memory</b> using two of the best-supported learning techniques in psychology.',
+      '<b>Retrieval practice</b> (the testing effect): pulling an answer out of memory strengthens it far more than re-reading. Meta-analyses find effects of about half a standard deviation or more (Rowland 2014; Adesope et al. 2017).',
+      '<b>Spacing</b>: reviews spread over growing intervals beat cramming (Latimier et al. 2021). This game uses the Leitner box system.',
+      'Recalling from memory (Show answer) beats recognising from options, which is why known facts switch to recall. Unlike most brain games, the benefit here is concrete: you actually keep the knowledge.',
+    ],
+    start(ctx) {
+      const st = ctx.stage, today = dayKey();
+      const log = [];
+      let step = 0, newCount = 0, stopped = false;
+      const pending = [];      // in-session quizzes: {i, at, retry}
+      const retried = new Set();
+      const retryNow = new Set(); // cards currently being re-asked after a miss
+      const due = Object.entries(deck()).filter(([, c]) => c.due <= today).sort((a, b) => a[1].due.localeCompare(b[1].due)).map(([i]) => +i);
+      const unseen = range(0, HISTORY.length).filter(i => !deck()[i]);
+      const startMastered = mastered();
+
+      const card = i => deck()[i];
+      function grade(i, ok) {
+        const c = card(i);
+        c.n = (c.n || 0) + 1; if (ok) c.ok = (c.ok || 0) + 1;
+        if (ok && retryNow.has(i)) { retryNow.delete(i); save(); return; } // got a missed one right on the re-ask: stays due tomorrow
+        if (ok) { c.b = Math.min(c.b + 1, 5); c.due = addDays(today, INTERVAL[c.b]); }
+        else {
+          c.b = c.b >= 2 ? 1 : 0; c.due = addDays(today, 1);
+          retryNow.delete(i);
+          if (!retried.has(i)) { retried.add(i); retryNow.add(i); pending.push({i, at: step + 3}); }
+        }
+        save();
+      }
+
+      function next() {
+        if (stopped) return;
+        step++;
+        const ready = pending.findIndex(p => p.at <= step);
+        if (ready >= 0) return quiz(pending.splice(ready, 1)[0].i, true);
+        if (ctx.timeUp() || (ctx.quick && log.length >= 8)) return finish(false);
+        if (due.length) return quiz(due.shift(), false);
+        if (newCount < MAX_NEW && unseen.length) return study(unseen.shift());
+        if (pending.length) return quiz(pending.shift().i, true);
+        finish(true);
+      }
+
+      const frame = (tag, tagColor, body) => {
+        const nDue = due.length;
+        st.innerHTML = `
+          <div class="nb-head"><small>${nDue ? nDue + ' review' + (nDue > 1 ? 's' : '') + ' left · ' : ''}${newCount} new this game</small></div>
+          <div class="card" style="padding:18px">
+            <span class="chip" style="--c:${tagColor}">${tag}</span>
+            ${body}
+          </div>`;
+      };
+
+      function study(i) {
+        const [q, a, , note] = HISTORY[i];
+        deck()[i] = {b: 0, due: today, n: 0, ok: 0};
+        newCount++; save();
+        frame('NEW FACT', 'var(--memory)', `
+          <h2 style="text-transform:none;letter-spacing:0;color:var(--text);font-size:19px;margin:14px 0 10px">${q}</h2>
+          <div style="font-size:24px;font-weight:800;color:var(--accent);margin:6px 0 10px">${a}</div>
+          <div class="sub">${note}</div>`);
+        st.insertAdjacentHTML('beforeend', `<div class="msg sub">Remember it. You'll be asked in a moment.</div><button class="btn-primary" id="hgo">Got it →</button>`);
+        onTap($('#hgo', st), () => { pending.push({i, at: step + 3}); next(); });
+      }
+
+      function quiz(i, inSession) {
+        const [q, a, wrong, note] = HISTORY[i];
+        const c = card(i);
+        const recall = c.b >= 2;
+        const tag = inSession ? 'QUICK CHECK' : recall ? `REVIEW · stage ${c.b}` : 'REVIEW';
+        if (!recall) {
+          const opts = shuffle([a, ...wrong]);
+          frame(tag, 'var(--accent)', `
+            <h2 style="text-transform:none;letter-spacing:0;color:var(--text);font-size:19px;margin:14px 0 14px">${q}</h2>
+            <div id="hopts">${opts.map(o => `<button class="btn-wide" style="text-align:left;margin:6px 0;border-width:2px" data-o="${o.replace(/"/g, '&quot;')}">${o}</button>`).join('')}</div>
+            <div class="sub hidden" id="hnote" style="margin-top:10px">${note}</div>`);
+          let answered = false;
+          $$('#hopts button', st).forEach(b => onTap(b, () => {
+            if (answered) return; answered = true;
+            const ok = b.dataset.o === a;
+            $$('#hopts button', st).forEach(x => {
+              if (x.dataset.o === a) { x.style.borderColor = 'var(--good)'; x.style.background = '#1f5a3a'; }
+              else if (x === b) { x.style.borderColor = 'var(--bad)'; x.style.background = '#5c2626'; }
+            });
+            $('#hnote', st).classList.remove('hidden');
+            log.push({i, ok, recall: false, review: !inSession});
+            grade(i, ok);
+            st.insertAdjacentHTML('beforeend', `<div class="msg">${ok ? '<span class="fb-ok">✓ Correct</span>' : '<span class="fb-bad">✗ Not quite. It\'ll come back soon.</span>'}</div><button class="btn-primary" id="hnext">Next →</button>`);
+            onTap($('#hnext', st), next);
+          }));
+        } else {
+          frame(tag, 'var(--accent)', `
+            <h2 style="text-transform:none;letter-spacing:0;color:var(--text);font-size:19px;margin:14px 0 6px">${q}</h2>
+            <div class="sub">Say or think your answer first.</div>
+            <div id="hans" class="hidden">
+              <div style="font-size:24px;font-weight:800;color:var(--accent);margin:14px 0 8px">${a}</div>
+              <div class="sub">${note}</div>
+            </div>`);
+          st.insertAdjacentHTML('beforeend', `<button class="btn-primary" id="hshow" style="margin-top:6px">Show answer</button>
+            <div class="row hidden" id="hgrade" style="margin-top:6px"><button id="hno" style="border-color:var(--bad);color:var(--bad)">✗ Didn't</button><button id="hyes" style="border-color:var(--good);color:var(--good)">✓ Knew it</button></div>`);
+          onTap($('#hshow', st), () => { $('#hans', st).classList.remove('hidden'); $('#hshow', st).classList.add('hidden'); $('#hgrade', st).classList.remove('hidden'); });
+          const done = ok => { log.push({i, ok, recall: true, review: !inSession}); grade(i, ok); next(); };
+          onTap($('#hyes', st), () => done(true));
+          onTap($('#hno', st), () => done(false));
+        }
+      }
+
+      function finish(complete) {
+        if (stopped) return;
+        stopped = true;
+        const lvl = levelFromMastery();
+        ctx.setLevel(lvl);
+        if (!log.length && !newCount) { ctx.finish(null); return; }
+        const n = log.length, okN = log.filter(x => x.ok).length;
+        const tomorrow = Object.values(deck()).filter(c => c.due <= addDays(today, 1)).length;
+        ctx.finish({
+          score: n ? Math.round(100 * okN / n) : 0, maxLevel: lvl, complete,
+          details: [
+            ['Questions answered', n],
+            ['Correct', n ? `${okN} (${Math.round(100 * okN / n)}%)` : '–'],
+            ['New facts learned', newCount],
+            ['Reviews done', log.filter(x => x.review).length],
+            ['Facts mastered', `${mastered()} of ${HISTORY.length}${mastered() > startMastered ? ` (+${mastered() - startMastered})` : ''}`],
+            ['Due tomorrow', tomorrow],
+            ...(complete ? [['Status', 'All caught up for today ✓']] : []),
+          ],
+        });
+      }
+      ctx.endEarly = () => finish(false);
+      next();
     },
   };
 })();
