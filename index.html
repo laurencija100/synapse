@@ -179,6 +179,7 @@ const game = id => GAMES.find(g => g.id === id);
 const IMPL = {}; // game id -> implementation (only built games are here)
 const ready = id => !!IMPL[id];
 const DAILY_SECS = 15 * 60;
+const VERSION = 'v4'; // keep in step with CACHE in sw.js
 
 // ---------- storage ----------
 const KEY = 'synapse.v1';
@@ -321,7 +322,8 @@ function renderProgress() {
     <h2>Backup</h2>
     <div class="row"><button id="exp">Export data</button><button id="imp">Import data</button></div>
     <input type="file" id="impf" accept="application/json" class="hidden">
-    <button class="btn-danger" id="reset" style="margin-top:10px">Reset all data</button>`;
+    <button class="btn-danger" id="reset" style="margin-top:10px">Reset all data</button>
+    <div class="sub" style="text-align:center;margin-top:18px">Synapse ${VERSION}</div>`;
   $('#exp').onclick = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], {type: 'application/json'}));
@@ -469,11 +471,11 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
     levelLabel: l => { const c = cfg(l); return `${c.dual ? 'Dual ' : ''}${c.n}-back · ${(c.isi / 1000).toFixed(1)}s per square`; },
     practice: true,
     howTo: [
-      'Squares light up one at a time on a 3×3 grid.',
-      '<b>1-back:</b> tap when a square lands in the <b>same spot as the one just before</b>. Most squares are <i>not</i> matches. Then do nothing.',
-      '<b>2-back</b> (Level 3+): compare with the square <b>two steps back</b>, and so on.',
-      'Tap the <b>grid</b> or the <b>Position match</b> button. You\'ll see ✓ or ✗ right away.',
-      'From Level 9 a letter appears too. Tap <b>Letter match</b> when the letter matches N steps back.',
+      'Squares light up one at a time on a 3×3 grid. You never tap the grid itself.',
+      'Each time a square appears, ask: <b>is it in the same spot as the one before?</b> If yes, tap the <b>Same spot ✓</b> button. If no, do nothing.',
+      'Most squares are <i>not</i> matches, so most of the time you just watch.',
+      '<b>2-back</b> (Level 3+): compare with the square <b>two steps back</b> instead, and so on.',
+      'From Level 9 a letter appears too. Tap <b>Same letter ✓</b> when the letter matches N steps back.',
       'Rounds last ~1 minute. Under 3 mistakes → level up. Over 5 → level down.',
     ],
     science: [
@@ -494,11 +496,10 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
           <div class="nb-grid">${range(0, 9).map(i => `<div class="nb-cell${i === 4 ? ' center' : ''}" data-i="${i}"></div>`).join('')}</div>
           <div class="msg" id="nbmsg"></div>
           <div class="nb-btns">
-            <button data-ch="p">Position match<kbd>or tap the grid</kbd></button>
-            ${c.dual ? '<button data-ch="l">Letter match<kbd>L key</kbd></button>' : ''}
+            <button data-ch="p">Same spot ✓<kbd>${c.n === 1 ? 'as the last one' : `as ${c.n} back`}</kbd></button>
+            ${c.dual ? `<button data-ch="l">Same letter ✓<kbd>${c.n === 1 ? 'as the last one' : `as ${c.n} back`}</kbd></button>` : ''}
           </div>`;
         $$('.nb-btns button', st).forEach(b => onTap(b, () => press(b.dataset.ch)));
-        onTap($('.nb-grid', st), () => press('p'));
       }
       const btn = ch => $(`.nb-btns button[data-ch="${ch}"]`, st);
       const msg = t => { const m = $('#nbmsg', st); if (m) m.innerHTML = t; };
@@ -523,7 +524,7 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
         const step = () => {
           if (stopped) return;
           if (k === 0) { msg(''); then(); return; }
-          msg(`<span class="sub">Tap when it's the same as ${c.n === 1 ? 'the one before' : c.n + ' steps back'}</span><br>Starting in ${k}…`);
+          msg(`<span class="sub">Tap <b>Same spot ✓</b> only when a square lands where ${c.n === 1 ? 'the last one was' : 'the one ' + c.n + ' steps back was'}</span><br>Starting in ${k}…`);
           k--; later(step, 900);
         };
         step();
@@ -552,15 +553,15 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
           sub(`Square ${i + 1} of ${T}`);
           light();
           if (i === 0) { msg('Remember where this square is.'); later(next, 2600); return; }
-          if (s[i] === s[i - 1]) { waiting = true; msg('Same spot as the last one (outlined) → <b>tap now!</b>'); }
-          else { msg('<span class="sub">It moved. The outline shows the last spot. Don\'t tap.</span>'); later(next, 2400); }
+          if (s[i] === s[i - 1]) { waiting = true; msg('Same spot as the last one (outlined) → tap <b>Same spot ✓</b> now!'); }
+          else { msg('<span class="sub">Different spot from the last one (outlined), so don\'t tap. Just watch.</span>'); later(next, 2600); }
         }
         practicePress = () => {
           if (i < 0 || i >= T) return;
-          if (waiting) { waiting = false; feedback('fb-ok', '✓ Yes! That\'s a match.'); later(next, 1300); }
-          else feedback('fb-bad', '✗ Not this one. Only tap when it\'s the same spot.');
+          if (waiting) { waiting = false; feedback('fb-ok', '✓ Yes! Same spot, that\'s a match.'); later(next, 1300); }
+          else feedback('fb-bad', '✗ This one moved, so no tap. Only tap when it lands in the same spot.');
         };
-        msg('Watch the squares. Tap when one lands in the <b>same spot as the one before</b>.');
+        msg('Don\'t tap the grid. When a square lands in the <b>same spot as the one before</b>, tap <b>Same spot ✓</b> below.');
         later(next, 2800);
       }
       let practicePress = null;
@@ -588,7 +589,7 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
           else if (t && !p) {
             s.miss++;
             const b = btn(ch); if (b) { b.classList.add('miss'); later(() => b.classList.remove('miss'), 700); }
-            feedback('fb-miss', `Missed one, that was a ${ch === 'p' ? 'position' : 'letter'} match`);
+            feedback('fb-miss', `Missed one, that was the same ${ch === 'p' ? 'spot' : 'letter'}`);
           }
           else if (!t && p) s.fa++;
         }
@@ -617,8 +618,8 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
         run.pressed[ch] = true;
         const ok = isTarget(ch, run.i), b = btn(ch);
         if (b) b.classList.add(ok ? 'ok' : 'bad');
-        const what = ch === 'p' ? 'position' : 'letter';
-        feedback(ok ? 'fb-ok' : 'fb-bad', ok ? `✓ ${run.c.dual ? what[0].toUpperCase() + what.slice(1) + ' match' : 'Match'}!` : `✗ Not a ${what} match`);
+        const what = ch === 'p' ? 'spot' : 'letter', back = run.c.n === 1 ? 'the last one' : `${run.c.n} back`;
+        feedback(ok ? 'fb-ok' : 'fb-bad', ok ? `✓ Same ${what}!` : `✗ Different ${what} from ${back}`);
       }
       function endBlock() {
         const c = run.c, chs = c.dual ? ['p', 'l'] : ['p'];
