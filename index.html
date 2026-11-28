@@ -474,7 +474,7 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
       '<b>2-back</b> (Level 3+): compare with the square <b>two steps back</b>, and so on.',
       'Tap the <b>grid</b> or the <b>Position match</b> button. You\'ll see ✓ or ✗ right away.',
       'From Level 9 a letter appears too. Tap <b>Letter match</b> when the letter matches N steps back.',
-      'Rounds last ~1 minute. Under 3 mistakes → level up. Over 5 → level down. Levels 1–2 outline the previous square as a hint.',
+      'Rounds last ~1 minute. Under 3 mistakes → level up. Over 5 → level down.',
     ],
     science: [
       'Trains <b>working memory</b>: holding information in mind and updating it moment to moment, the mental "scratchpad" used for reasoning, mental math and following conversations.',
@@ -604,7 +604,6 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
         const errs = run.st.p.miss + run.st.p.fa + run.st.l.miss + run.st.l.fa;
         const sub = $('#nbsub', st);
         if (sub) sub.textContent = `Round ${blocks.length + 1} · square ${run.i + 1}/${run.T} · ${errs} mistake${errs === 1 ? '' : 's'} (under 3 = level up)`;
-        if (ctx.level <= 2) showHint(run.pos, run.i, run.c.n);
         const cell = $(`.nb-cell[data-i="${run.pos[run.i]}"]`, st);
         cell.classList.add('on');
         if (run.let) cell.textContent = LETTERS[run.let[run.i]];
