@@ -122,6 +122,21 @@ details.sci p{color:var(--muted);font-size:14px;margin:8px 0 0}
 .ff-choices button.wrong{border-color:var(--bad);background:#5c2626}
 .ff-q{text-align:center;color:var(--muted);font-size:14px;margin:10px 0 0}
 
+/* Color Clash */
+.cc-cue{text-align:center;min-height:30px;margin-top:6px}
+.cc-cue span{display:inline-block;font-size:13px;font-weight:800;letter-spacing:.08em;padding:5px 14px;border-radius:999px}
+.cc-cue .ink{background:#134e48;color:var(--accent)}
+.cc-cue .word{background:#4a1d38;color:var(--attention)}
+.cc-word{font-size:58px;font-weight:900;text-align:center;letter-spacing:.03em;min-height:84px;line-height:84px;margin:8px 0 4px}
+.cc-tbar{height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin:0 auto 14px;width:70%}
+.cc-tbar i{display:block;height:100%;width:100%;background:var(--muted)}
+.cc-btns{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.cc-btns.three{grid-template-columns:repeat(3,1fr)}
+.cc-btns button{padding:20px 4px;font-weight:800;font-size:16px;letter-spacing:.04em;border-width:2px}
+.cc-btns button.ok{border-color:var(--good)!important;background:#1f5a3a;box-shadow:0 0 0 3px var(--good)}
+.cc-btns button.bad{border-color:var(--bad)!important;background:#5c2626;box-shadow:0 0 0 3px var(--bad)}
+.cc-btns button.answer{border-color:var(--good)!important;box-shadow:0 0 0 3px var(--good)}
+
 /* Progress */
 .prog-row{display:flex;align-items:center;gap:12px}
 .prog-row .info{flex:1}
@@ -193,7 +208,7 @@ const game = id => GAMES.find(g => g.id === id);
 const IMPL = {}; // game id -> implementation (only built games are here)
 const ready = id => !!IMPL[id];
 const DAILY_SECS = 15 * 60;
-const VERSION = 'v6'; // keep in step with CACHE in sw.js
+const VERSION = 'v7'; // keep in step with CACHE in sw.js
 
 // ---------- storage ----------
 const KEY = 'synapse.v1';
@@ -897,6 +912,190 @@ function results(id, mode, res, l0, l1, pbLvl, pbScore, used) {
         msg('Look at the centre. A vehicle and a star flash for 1 second, then static covers them. Then you answer.');
         later(newTrial, 3500);
       } else newTrial();
+    },
+  };
+})();
+
+// =====================================================================
+// GAME: Color Clash (Stroop task, with rule switching at higher levels)
+// =====================================================================
+(() => {
+  const COLORS = [
+    {id: 'red', name: 'RED', hex: '#f87171'}, {id: 'blue', name: 'BLUE', hex: '#60a5fa'},
+    {id: 'green', name: 'GREEN', hex: '#4ade80'}, {id: 'yellow', name: 'YELLOW', hex: '#facc15'},
+    {id: 'purple', name: 'PURPLE', hex: '#c084fc'}, {id: 'orange', name: 'ORANGE', hex: '#fb923c'},
+  ];
+  // [colours, share of clashing words, ms per word, buttons: 0 coloured / 1 plain text / 2 misleading ink,
+  //  rule switching, shuffled button positions]
+  const LV = [
+    [4, .5, 3000, 0, 0, 0], [4, .6, 2500, 0, 0, 0], [4, .7, 2200, 1, 0, 0], [4, .75, 2000, 1, 0, 0], [4, .75, 1700, 1, 0, 0],
+    [5, .75, 2000, 1, 0, 0], [5, .8, 1700, 1, 0, 0], [5, .8, 1500, 1, 0, 0], [4, .75, 2200, 1, 1, 0], [4, .75, 1900, 1, 1, 0],
+    [5, .8, 1900, 1, 1, 0], [5, .8, 1600, 1, 1, 0], [5, .8, 2000, 2, 1, 0], [5, .8, 1700, 2, 1, 0], [6, .8, 1900, 2, 1, 0],
+    [6, .85, 1600, 2, 1, 1], [6, .85, 1400, 2, 1, 1], [6, .85, 1250, 2, 1, 1], [6, .9, 1100, 2, 1, 1], [6, .9, 950, 2, 1, 1],
+  ];
+  const cfg = l => { const [n, inc, ms, btn, sw, shuf] = LV[l - 1]; return {n, inc, ms, btn, sw: !!sw, shuf: !!shuf}; };
+  const SET = 12;
+  const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+
+  IMPL.stroop = {
+    maxLevel: 20,
+    practice: true,
+    levelLabel: l => { const c = cfg(l); return `${c.n} colours · ${(c.ms / 1000).toFixed(c.ms % 1000 ? 2 : 0).replace(/0$/, '')}s per word${c.sw ? ' · rule switching' : ''}${c.btn === 2 ? ' · tricky buttons' : ''}`; },
+    howTo: [
+      'A colour word appears, printed in a coloured ink. For example, <b style="color:#60a5fa">RED</b> printed in blue.',
+      'Tap the <b>ink colour</b>, not the word. For that example, tap <b>BLUE</b>.',
+      'Be quick: each word has a time limit (the shrinking bar). Too slow counts as a miss.',
+      '<b>Level 9+:</b> a cue says <b style="color:var(--accent)">INK</b> or <b style="color:var(--attention)">WORD</b>. Follow it. WORD means tap what the word <i>says</i>.',
+      'Levels move in sets of 12 words: 11+ right → level up, 8 or fewer → level down. Keys 1–6 work on a keyboard.',
+    ],
+    science: [
+      'Trains <b>attention control</b> (inhibition): overriding an automatic habit, here reading, to follow a goal. It\'s the same skill you use to ignore distractions, hold back an impulsive reply, or stick with the plan when something shinier comes along.',
+      'Based on the Stroop task (Stroop, 1935), one of the most studied tasks in psychology. Your <b>Stroop effect</b> is how many extra milliseconds a clashing word costs you. Smaller means better control.',
+      'The rule-switching levels add <b>cognitive flexibility</b> (task switching). Your <b>switch cost</b> is the extra time when the rule changes.',
+      'What the evidence says: practice reliably improves performance on trained and similar attention tasks (near transfer), including in healthy older adults (Karbach & Verhaeghen 2014). Broad "far" benefits to everyday life are less certain. Think of it as targeted practice of a specific control skill.',
+    ],
+    start(ctx) {
+      const st = ctx.stage;
+      let timers = [], stopped = false, trial = null, set = [], prevRule = 'ink', practiceLeft = 6, last = null;
+      const log = [];
+      let maxLevel = ctx.level;
+      const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+      const clearAll = () => { timers.forEach(clearTimeout); timers = []; };
+
+      function layout() {
+        st.innerHTML = `
+          <div class="nb-head"><b id="cch"></b><small id="ccsub"></small></div>
+          <div class="cc-cue" id="cccue"></div>
+          <div class="cc-word" id="ccw"></div>
+          <div class="cc-tbar"><i id="cct"></i></div>
+          <div class="cc-btns" id="ccb"></div>
+          <div class="msg" id="ccmsg"></div>`;
+      }
+      const msg = t => { const m = $('#ccmsg', st); if (m) m.innerHTML = t; };
+      const head = c => {
+        $('#cch', st).textContent = ctx.practice ? 'Practice' : `${c.n} colours`;
+        const right = set.filter(x => x.ok).length;
+        $('#ccsub', st).textContent = ctx.practice ? `Word ${7 - practiceLeft} of 6`
+          : `Set: word ${set.length + 1}/${SET} · ${right} right (11+ = level up)`;
+      };
+
+      function newTrial() {
+        if (stopped) return;
+        const c = ctx.practice ? {n: 4, inc: .8, ms: 0, btn: 0, sw: false, shuf: false} : cfg(ctx.level);
+        const pal = COLORS.slice(0, c.n);
+        let ink, word, tries = 0;
+        do {
+          ink = pal[rand(c.n)];
+          word = Math.random() < c.inc ? pal.filter(x => x !== ink)[rand(c.n - 1)] : ink;
+        } while (last && last.ink === ink && last.word === word && ++tries < 10);
+        let rule = 'ink';
+        if (c.sw) rule = Math.random() < 0.35 ? (prevRule === 'ink' ? 'word' : 'ink') : prevRule;
+        const switched = c.sw && rule !== prevRule;
+        prevRule = rule;
+        trial = {c, ink, word, rule, switched, congruent: ink === word, answer: rule === 'ink' ? ink : word, t0: 0, done: false};
+        last = trial;
+        head(c);
+        // buttons
+        const order = c.shuf ? shuffle([...pal]) : pal;
+        const fakeInk = c.btn === 2 ? (() => { let p; do p = shuffle([...pal]); while (p.some((x, i) => x === order[i])); return p; })() : null;
+        const bb = $('#ccb', st);
+        bb.className = 'cc-btns' + (c.n > 4 ? ' three' : '');
+        bb.innerHTML = order.map((col, i) => {
+          const style = c.btn === 0 ? `background:${col.hex};color:#111;border-color:transparent`
+            : c.btn === 2 ? `color:${fakeInk[i].hex}` : '';
+          return `<button data-c="${col.id}" style="${style}">${col.name}</button>`;
+        }).join('');
+        $$('#ccb button', st).forEach(b => onTap(b, () => respond(b.dataset.c)));
+        // cue + word
+        $('#cccue', st).innerHTML = c.sw ? `<span class="${rule}">${rule === 'ink' ? 'INK' : 'WORD'}</span>` : `<span class="sub" style="font-weight:500;letter-spacing:0">Tap the ink colour</span>`;
+        $('#ccw', st).innerHTML = '';
+        const bar = $('#cct', st); bar.style.transition = 'none'; bar.style.width = '100%';
+        later(() => {
+          if (stopped) return;
+          $('#ccw', st).innerHTML = `<span style="color:${ink.hex}">${word.name}</span>`;
+          trial.t0 = performance.now();
+          if (ctx.practice) {
+            msg(trial.congruent ? '<span class="sub">Word and ink match here. Tap that colour.</span>'
+              : `<span class="sub">The word says ${word.name}, but the ink is ${ink.name.toLowerCase()}. Tap <b>${ink.name}</b>.</span>`);
+            return;
+          }
+          msg('');
+          requestAnimationFrame(() => { bar.style.transition = `width ${c.ms}ms linear`; bar.style.width = '0%'; });
+          later(() => respond(null), c.ms);
+        }, ctx.practice ? 500 : 350);
+      }
+
+      function respond(id) {
+        const t = trial;
+        if (!t || t.done || !t.t0) return;
+        const rt = Math.round(performance.now() - t.t0);
+        const ok = id === t.answer.id;
+        if (ctx.practice && !ok) {
+          const b = $(`#ccb button[data-c="${id}"]`, st); if (b) { b.classList.add('bad'); later(() => b.classList.remove('bad'), 500); }
+          msg(`<span class="fb-bad">✗ That's what the word says. Look at the <b>ink</b>.</span>`);
+          return;
+        }
+        t.done = true;
+        clearAll();
+        const bar = $('#cct', st); bar.style.transition = 'none';
+        if (id) { const b = $(`#ccb button[data-c="${id}"]`, st); if (b) b.classList.add(ok ? 'ok' : 'bad'); }
+        if (!ok) { const a = $(`#ccb button[data-c="${t.answer.id}"]`, st); if (a) a.classList.add('answer'); }
+        if (ctx.practice) {
+          msg('<span class="fb-ok">✓ Right!</span>');
+          practiceLeft--;
+          if (practiceLeft <= 0) {
+            later(() => msg('<span class="fb-ok">You\'ve got it! 🎉</span><br><span class="sub">Real rounds add a time limit, and later the INK/WORD rule switch.</span>'), 900);
+            later(() => { stopped = true; ctx.finish(null); }, 3800);
+          } else later(newTrial, 900);
+          return;
+        }
+        const rec = {lvl: ctx.level, ok, rt: id ? rt : null, timeout: !id, congruent: t.congruent, switched: t.switched, sw: t.c.sw};
+        log.push(rec); set.push(rec);
+        msg(ok ? `<span class="fb-ok">✓ ${rt} ms</span>` : id ? `<span class="fb-bad">✗ ${t.rule === 'ink' ? 'Ink' : 'Word'} was ${t.answer.name}</span>` : '<span class="fb-miss">Too slow</span>');
+        if (set.length >= SET) {
+          const right = set.filter(x => x.ok).length, lvl = ctx.level;
+          const change = right >= 11 ? 1 : right <= 8 ? -1 : 0;
+          set = [];
+          if (change) { ctx.setLevel(lvl + change); maxLevel = Math.max(maxLevel, ctx.level); }
+          later(() => msg(`${right}/${SET} right · ${change > 0 ? '<span class="fb-ok">▲ Level up</span>' : change < 0 ? '<span class="fb-bad">▼ Level down</span>' : 'Same level'}`), 500);
+          if (ctx.quick || ctx.timeUp()) { later(finish, 1800); return; }
+          later(newTrial, 2000);
+          return;
+        }
+        later(newTrial, ok ? 450 : 1000);
+      }
+
+      function finish() {
+        stopped = true; clearAll();
+        if (!log.length) { ctx.finish(null); return; }
+        const n = log.length, okN = log.filter(x => x.ok).length;
+        const rts = f => log.filter(x => x.ok && f(x)).map(x => x.rt);
+        const mC = median(rts(x => x.congruent)), mI = median(rts(x => !x.congruent));
+        const swLog = log.filter(x => x.sw);
+        const mSw = median(swLog.filter(x => x.ok && x.switched).map(x => x.rt)), mRep = median(swLog.filter(x => x.ok && !x.switched).map(x => x.rt));
+        const details = [
+          ['Words', n],
+          ['Accuracy', `${Math.round(100 * okN / n)}%`],
+          ['Typical time: matching word', mC ? `${mC} ms` : '–'],
+          ['Typical time: clashing word', mI ? `${mI} ms` : '–'],
+          ['Stroop effect (clash cost)', mC && mI ? `${mI - mC} ms` : '–'],
+        ];
+        if (mSw && mRep) details.push(['Switch cost (rule changed)', `${mSw - mRep} ms`]);
+        details.push(['Too slow', log.filter(x => x.timeout).length]);
+        details.push(['Highest level reached', maxLevel]);
+        ctx.finish({score: Math.round(100 * okN / n), maxLevel, details});
+      }
+
+      const key = e => { const k = +e.key; if (k >= 1 && k <= 6 && trial) { const b = $$('#ccb button', st)[k - 1]; if (b) respond(b.dataset.c); } };
+      document.addEventListener('keydown', key);
+      const origFinish = ctx.finish;
+      ctx.finish = r => { document.removeEventListener('keydown', key); origFinish(r); };
+      ctx.onPause = () => { clearAll(); trial = null; };
+      ctx.onResume = () => { stopped = false; later(newTrial, 600); };
+      ctx.endEarly = finish;
+      layout();
+      if (ctx.practice) { msg('Tap the colour of the <b>ink</b>, not what the word says.'); later(newTrial, 2200); }
+      else newTrial();
     },
   };
 })();

@@ -32,7 +32,7 @@ A personal brain-training web app. It installs on an iPhone home screen (Safari 
 | 🧩 Logic | Sudoku | Number-placement deduction | Planned |
 | 🧩 Logic | Checkers | Strategy vs computer | Planned |
 | 🧩 Logic | Riddles | Lateral thinking | Planned |
-| 🎯 Attention | Color Clash | Stroop task | Planned |
+| 🎯 Attention | Color Clash | Stroop task + task switching | ✅ Built |
 | 🎯 Attention | Steady Watch | Sustained attention (SART) | Planned |
 
 ## Files
